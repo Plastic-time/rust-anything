@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `app record` keeps its lock under `rust/.app-record/`, ignored by Git. Recording a Node,
+  Python or Go app no longer creates a top-level `target/` folder in the original (#1165).
 - `gate`'s `runtime` check judges a path dependency's `include_str!` and `#[path]` against that
   dependency's own crate: a library the port moved into after a hand lift (`core-lib = { path =
   "../core/lib" }`) can keep `#[path = "port/doors.rs"] mod doors;` and include its own

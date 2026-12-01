@@ -2367,9 +2367,18 @@ thread_local! {
 
 impl AppRecordLock {
     fn take(repo: &Path) -> Result<Self> {
-        let lock_dir = repo.join("target").join("rust-anything");
+        // Keep one lock even when two recorders have different temporary directories.
+        let lock_dir = repo.join("rust/.app-record");
         std::fs::create_dir_all(&lock_dir)
             .with_context(|| format!("creating {}", lock_dir.display()))?;
+        let ignore = lock_dir.join(".gitignore");
+        match std::fs::File::create_new(&ignore) {
+            Ok(mut file) => file
+                .write_all(b"/.gitignore\n/app-record.lock\n")
+                .with_context(|| format!("writing {}", ignore.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && ignore.is_file() => {}
+            Err(e) => return Err(e).with_context(|| format!("creating {}", ignore.display())),
+        }
         let path = lock_dir.join("app-record.lock");
         if APP_RECORD_HELD.with(|held| held.borrow().iter().any(|p| p == &path)) {
             return Ok(Self(None));
