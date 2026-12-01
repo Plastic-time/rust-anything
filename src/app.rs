@@ -965,28 +965,39 @@ pub(crate) fn shell_quote(word: &str) -> String {
 /// Format a path for a suggested command. Keep a cmd-compatible spelling for simple Windows
 /// paths with backticks or typographic quotes when the hint previously printed them bare.
 pub fn cli_path(path: impl AsRef<Path>) -> String {
-    format_cli_path(path.as_ref(), true)
+    format_cli_word(&path.as_ref().to_string_lossy(), HintWord::BarePath)
 }
 
 pub(crate) fn quoted_cli_path(path: &Path) -> String {
-    format_cli_path(path, false)
+    format_cli_word(&path.to_string_lossy(), HintWord::QuotedPath)
 }
 
-fn format_cli_path(path: &Path, previously_bare: bool) -> String {
+pub(crate) fn cli_arg(word: &str) -> String {
+    format_cli_word(word, HintWord::Argument)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum HintWord {
+    BarePath,
+    QuotedPath,
+    Argument,
+}
+
+fn format_cli_word(word: &str, kind: HintWord) -> String {
     let native_windows = cfg!(windows) && std::env::var_os("MSYSTEM").is_none();
-    cli_word(&path.to_string_lossy(), native_windows, previously_bare)
+    cli_word(word, native_windows, kind)
 }
 
 /// Native Windows hints use PowerShell syntax. Prefer double quotes for ordinary paths with
 /// spaces so the same hint also works in cmd. Git Bash uses the POSIX form.
-fn cli_word(word: &str, native_windows: bool, previously_bare: bool) -> String {
+fn cli_word(word: &str, native_windows: bool, kind: HintWord) -> String {
     if !native_windows {
         return shell_quote(word);
     }
     // A terminal separator describes a directory. The dot keeps the closing quote away from
     // the backslash in the native argument parser (notably in Windows PowerShell 5.1).
-    if word.ends_with('\\') && !word.starts_with(r"\\?\") {
-        return cli_word(&format!("{word}."), true, previously_bare);
+    if kind != HintWord::Argument && word.ends_with('\\') && !word.starts_with(r"\\?\") {
+        return cli_word(&format!("{word}."), true, kind);
     }
     let bare = !word.is_empty()
         && word
@@ -997,7 +1008,7 @@ fn cli_word(word: &str, native_windows: bool, previously_bare: bool) -> String {
     } else if word.contains(['"', '“', '”', '„', '`']) || word.ends_with('\\') {
         // cmd reads PowerShell's single quotes literally. Preserve a previously bare argument
         // only if it contains no whitespace, interpolation or command operators.
-        if previously_bare
+        if kind == HintWord::BarePath
             && !word.ends_with('`')
             && word
                 .chars()
@@ -1005,24 +1016,26 @@ fn cli_word(word: &str, native_windows: bool, previously_bare: bool) -> String {
         {
             return word.to_owned();
         }
-        let mut literal = String::from("'");
-        for c in word.chars() {
-            if matches!(c, '\'' | '‘' | '’' | '‚' | '‛') {
-                literal.push('\'');
-            }
-            literal.push(c);
-        }
-        literal.push('\'');
-        literal
+        powershell_literal(word)
     } else if word.contains('$') {
         // PowerShell expands $name inside double quotes. Leave each dollar just outside a
         // quoted segment, where it cannot start a variable. cmd joins the same segments.
         // Start with an unquoted prefix so PowerShell keeps all the pieces in one argument.
-        let first = word
+        let plain = word
             .find(|c: char| !c.is_alphanumeric() && !r"\/:._-".contains(c))
             .unwrap_or(word.len());
-        let mut out = if first == 0 {
-            String::from(r".\")
+        // A backslash immediately before an opening quote escapes that quote in native argv.
+        let first = if word[plain..].starts_with('$') {
+            plain
+        } else {
+            word[..plain].trim_end_matches('\\').len()
+        };
+        let mut out = if first == 0 && !word.starts_with('$') {
+            if kind == HintWord::Argument || plain != 0 {
+                // A literal ID cannot gain a path prefix. Neither can a drive-rooted path.
+                return powershell_literal(word);
+            }
+            String::from("./")
         } else {
             word[..first].to_owned()
         };
@@ -1043,6 +1056,18 @@ fn cli_word(word: &str, native_windows: bool, previously_bare: bool) -> String {
     } else {
         format!("\"{word}\"")
     }
+}
+
+fn powershell_literal(word: &str) -> String {
+    let mut literal = String::from("'");
+    for c in word.chars() {
+        if matches!(c, '\'' | '‘' | '’' | '‚' | '‛') {
+            literal.push('\'');
+        }
+        literal.push(c);
+    }
+    literal.push('\'');
+    literal
 }
 
 /// Format a repository path argument for CLI hints, omitted when the caller passed `.`.
@@ -4404,7 +4429,7 @@ mod tests {
 
     #[test]
     fn a_path_in_a_hint_survives_being_pasted() {
-        let cli_word = |word, windows| super::cli_word(word, windows, true);
+        let cli_word = |word, windows| super::cli_word(word, windows, HintWord::BarePath);
         // Linux and macOS: `shell_quote`.
         assert_eq!(cli_word("rust/slug-rs", false), "rust/slug-rs");
         assert_eq!(
@@ -4425,13 +4450,25 @@ mod tests {
         assert_eq!(cli_word(r"C:\pay$\x", true), r#"C:\pay$"\x""#);
         assert_eq!(cli_word(r"C:\100%\x", true), r#""C:\100%\x""#);
         assert_eq!(cli_word(r"C:\it's $tax\x", true), r#"C:\it"'s "$"tax\x""#);
+        assert_eq!(cli_word(r"C:\ notes$team", true), r#"C:"\ notes"$"team""#);
+        assert_eq!(
+            super::cli_word("$math.ts", true, HintWord::Argument),
+            r#"$"math.ts""#
+        );
+        assert_eq!(
+            super::cli_word(" math$team.ts", true, HintWord::Argument),
+            "' math$team.ts'"
+        );
         assert_eq!(cli_word(r"C:\Projects\demo", false), r"'C:\Projects\demo'");
         assert_eq!(cli_word(r"\\server\share", false), r"'\\server\share'");
         assert_eq!(cli_word(r"C:\my dir\", true), r#""C:\my dir\.""#);
         assert_eq!(cli_word(r"C:\it's here\x", true), r#""C:\it's here\x""#);
         for plain in [r"C:\repo\version`2", r"C:\repo\“Beta”"] {
             assert_eq!(cli_word(plain, true), plain);
-            assert_eq!(super::cli_word(plain, true, false), format!("'{plain}'"));
+            assert_eq!(
+                super::cli_word(plain, true, HintWord::QuotedPath),
+                format!("'{plain}'")
+            );
         }
         for quoted in [
             r"C:\my docs\version`2",

@@ -193,29 +193,38 @@ fn a_native_shell_can_run_the_printed_rule_command() {
     )
     .unwrap();
     for shell in ["cmd.exe", "powershell.exe"] {
-        let repo = temp(&format!("{shell}-O'Brien $team"));
-        let hint = common::cli()
-            .env_remove("MSYSTEM")
-            .arg("rules")
-            .arg(&repo)
-            .output()
-            .unwrap();
-        let text = String::from_utf8(hint.stdout).unwrap();
-        let (_, command) = text.split_once("Add one with `").unwrap();
-        let (command, _) = command.split_once("`.").unwrap();
-        let mut run = Command::new(shell);
-        if shell == "cmd.exe" {
-            run.args(["/d", "/v:off", "/c"]).raw_arg(command);
-        } else {
-            run.args(["-NoProfile", "-NonInteractive", "-Command", command]);
+        let parent = temp(shell);
+        for relative in [r"base\ notes$team", " notes$team", "O'Brien $team"] {
+            let repo = parent.join(relative);
+            std::fs::create_dir_all(&repo).unwrap();
+            let hint = common::cli()
+                .env_remove("MSYSTEM")
+                .current_dir(&parent)
+                .arg("rules")
+                .arg(relative)
+                .output()
+                .unwrap();
+            let text = String::from_utf8(hint.stdout).unwrap();
+            let (_, command) = text.split_once("Add one with `").unwrap();
+            let (command, _) = command.split_once("`.").unwrap();
+            let mut run = Command::new(shell);
+            if shell == "cmd.exe" {
+                run.args(["/d", "/v:off", "/c"]).raw_arg(command);
+            } else {
+                run.args(["-NoProfile", "-NonInteractive", "-Command", command]);
+            }
+            let output = run
+                .current_dir(&parent)
+                .env("PATH", &path)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(repo.join("rust/RULES.md").is_file(), "{command}");
         }
-        let output = run.env("PATH", &path).output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(repo.join("rust/RULES.md").is_file(), "{command}");
-        std::fs::remove_dir_all(repo).unwrap();
+        std::fs::remove_dir_all(parent).unwrap();
     }
 }

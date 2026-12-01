@@ -251,8 +251,9 @@ pub fn package(opts: &Options) -> Result<Outcome> {
             let m = python_module(&manifest);
             python_files(&crate_dir, &manifest, &name, &version, &m, &out, &mut files)?;
             notes.push(format!(
-                "pip install {0} builds the wheel locally (maturin, from PyPI); `maturin build \
-                 --release` in {0} writes it to target/wheels. The wheel installs `import {m}`.",
+                "pip install {} builds the wheel locally (maturin, from PyPI); `maturin build \
+                 --release` in {} writes it to target/wheels. The wheel installs `import {m}`.",
+                crate::app::cli_path(&out),
                 out.display()
             ));
             module = Some(m);
@@ -272,7 +273,7 @@ pub fn package(opts: &Options) -> Result<Outcome> {
             wasm_files(&crate_dir, &manifest, &name, &version, &mut files)?;
             notes.push(format!(
                 "npm pack {} gives one tarball that runs on every platform.",
-                out.display()
+                crate::app::cli_path(&out)
             ));
         }
         Kind::CAbi | Kind::Ffi => unreachable!(),
@@ -745,9 +746,10 @@ fn napi_files(
                 ));
             }
             notes.push(format!(
-                "This machine's binary is in npm/{key}/. To try it: npm pack {0}/npm/{key} and \
-                 npm pack {0}, then npm install both tarballs.",
-                out.display()
+                "This machine's binary is in npm/{key}/. To try it: npm pack {} and \
+                 npm pack {}, then npm install both tarballs.",
+                crate::app::cli_path(out.join("npm").join(key)),
+                crate::app::cli_path(out)
             ));
         }
         Some(_) => notes.push(format!(

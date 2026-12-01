@@ -1915,7 +1915,7 @@ fn report(
                 let bridge = format!(
                     "rust-anything bridge {} {}",
                     crate::app::cli_path(root),
-                    crate::app::cli_path(u)
+                    crate::app::cli_arg(u)
                 );
                 // A run of 31 ms, or a function under 5% of the run, is noise: the shares of a
                 // run this short move by tens of points between runs.
@@ -1968,7 +1968,7 @@ fn report(
                             c.file,
                             c.line,
                             crate::app::cli_path(root),
-                            crate::app::cli_path(u),
+                            crate::app::cli_arg(u),
                             crate::codegen_batch::pascal(&name),
                             if portable_caller {
                                 format!(" Better still, port `{}` with it.", c.name)
