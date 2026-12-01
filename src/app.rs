@@ -1031,11 +1031,17 @@ fn cli_word(word: &str, native_windows: bool, kind: HintWord) -> String {
             word[..plain].trim_end_matches('\\').len()
         };
         let mut out = if first == 0 && !word.starts_with('$') {
-            if kind == HintWord::Argument || plain != 0 {
-                // A literal ID cannot gain a path prefix. Neither can a drive-rooted path.
+            if kind == HintWord::Argument || plain > 1 {
+                // A literal ID cannot gain a path prefix. Keep UNC and device prefixes intact.
                 return powershell_literal(word);
             }
-            String::from("./")
+            if plain == 1 {
+                // The quoted segment starts with the single root separator. A rooted dot
+                // anchors it without putting a backslash directly before the opening quote.
+                String::from(r"\.")
+            } else {
+                String::from("./")
+            }
         } else {
             word[..first].to_owned()
         };
@@ -4451,6 +4457,7 @@ mod tests {
         assert_eq!(cli_word(r"C:\100%\x", true), r#""C:\100%\x""#);
         assert_eq!(cli_word(r"C:\it's $tax\x", true), r#"C:\it"'s "$"tax\x""#);
         assert_eq!(cli_word(r"C:\ notes$team", true), r#"C:"\ notes"$"team""#);
+        assert_eq!(cli_word(r"\ notes$team", true), r#"\."\ notes"$"team""#);
         assert_eq!(
             super::cli_word("$math.ts", true, HintWord::Argument),
             r#"$"math.ts""#
