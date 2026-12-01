@@ -2604,8 +2604,10 @@ mod tests {
     }
 
     /// Input lines, each sent once the file it waits for (if any) exists.
+    #[cfg(unix)]
     struct Gated(std::collections::VecDeque<(Option<PathBuf>, Vec<u8>)>);
 
+    #[cfg(unix)]
     impl std::io::Read for Gated {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
             let Some((gate, line)) = self.0.front_mut() else {
@@ -2627,6 +2629,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn serve_lines(lines: &[(Option<&Path>, Value)]) -> (Vec<Value>, Duration) {
         let input = Gated(
             lines
