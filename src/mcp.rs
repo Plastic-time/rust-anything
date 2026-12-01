@@ -547,12 +547,12 @@ fn failure(text: &str, args: &Value) -> Value {
     let path = ["crate", "repo", "root"]
         .iter()
         .find_map(|key| args[key].as_str())
-        .unwrap_or("<crate>");
+        .map_or_else(|| "<crate>".to_string(), crate::app::cli_path);
     json!({
         "code": kind.map_or("failed", |k| k.code),
         "message": text,
         "retryable": kind.is_some_and(|k| k.retryable),
-        "next": kind.and_then(|k| k.next).map(|n| n.replace("{path}", path)),
+        "next": kind.and_then(|k| k.next).map(|n| n.replace("{path}", &path)),
     })
 }
 
@@ -2463,6 +2463,19 @@ mod tests {
             }
         }
         assert!(failure("something else broke", &args)["next"].is_null());
+        let spaced = json!({ "crate": "my app/rust/slug" });
+        assert_eq!(
+            failure("no recorded cases to compare", &spaced)["next"],
+            if cfg!(windows) {
+                "rust-anything record \"my app/rust/slug\""
+            } else {
+                "rust-anything record 'my app/rust/slug'"
+            }
+        );
+        assert_eq!(
+            failure("no recorded cases to compare", &json!({}))["next"],
+            "rust-anything record <crate>"
+        );
     }
 
     #[test]

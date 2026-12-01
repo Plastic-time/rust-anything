@@ -1020,7 +1020,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
                 bail!(
                     "no built library in {} (run `rust-anything build {}` first)",
                     crate_dir.display(),
-                    crate_dir.display()
+                    crate::app::cli_path(crate_dir)
                 );
             }
         }
@@ -1031,7 +1031,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
                 bail!(
                     "no built library in {} (run `rust-anything build {}` first)",
                     pkg.display(),
-                    crate_dir.display()
+                    crate::app::cli_path(crate_dir)
                 );
             }
         }
@@ -1042,7 +1042,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
                 bail!(
                     "no built library in {} (run `rust-anything build {}` first)",
                     dir.display(),
-                    crate_dir.display()
+                    crate::app::cli_path(crate_dir)
                 );
             }
         }
@@ -1059,7 +1059,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
             bail!(
                 "no built library in {} (run `rust-anything build {}` first)",
                 crate_dir.join("php").display(),
-                crate_dir.display()
+                crate::app::cli_path(crate_dir)
             );
         }
         Kind::Ffi
@@ -1069,7 +1069,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
             bail!(
                 "no built library in {} (run `rust-anything build {}` first)",
                 crate_dir.join("cs").display(),
-                crate_dir.display()
+                crate::app::cli_path(crate_dir)
             );
         }
         Kind::Ffi
@@ -1079,7 +1079,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
             bail!(
                 "no built library in {} (run `rust-anything build {}` first)",
                 crate_dir.join("ps").display(),
-                crate_dir.display()
+                crate::app::cli_path(crate_dir)
             );
         }
         Kind::Ffi
@@ -1089,7 +1089,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
             bail!(
                 "no built library in {} (run `rust-anything build {}` first)",
                 crate_dir.join("swift").display(),
-                crate_dir.display()
+                crate::app::cli_path(crate_dir)
             );
         }
         _ => {}
@@ -1913,7 +1913,7 @@ pub(crate) fn diff_exact_within(
             "{} is older than the crate's sources, so diff would test the previous port; run \
              `rust-anything build {}` first",
             built.display(),
-            opts.crate_dir.display()
+            crate::app::cli_path(opts.crate_dir)
         );
     }
     if let Ok(manifest) = Manifest::load(opts.crate_dir)
@@ -3331,7 +3331,7 @@ pub(crate) fn read_result(crate_dir: &Path, out: &Path, what: &str) -> Result<Di
             "{what} wrote no result this run, so nothing was compared. The port or the original \
              probably ended the process (exit, abort) before the driver finished; run \
              `rust-anything diff {}` again after fixing it",
-            crate_dir.display()
+            crate::app::cli_path(crate_dir)
         )
     })?;
     let _ = std::fs::remove_file(out);
@@ -3354,7 +3354,7 @@ pub(crate) fn check_counts(crate_dir: &Path, outcome: &DiffOutcome, what: &str) 
         outcome.passed,
         outcome.failed,
         outcome.total,
-        crate_dir.display()
+        crate::app::cli_path(crate_dir)
     );
     Ok(())
 }

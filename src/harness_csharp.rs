@@ -176,7 +176,7 @@ fn driver_command(
             format!(
                 "no built library in {} (run `rust-anything build {}` first)",
                 crate_dir.join("cs").display(),
-                crate_dir.display()
+                crate::app::cli_path(crate_dir)
             )
         })?;
         cmd.arg(m.lib_name()).arg(lib.canonicalize()?);
@@ -249,7 +249,7 @@ pub fn diff(crate_dir: &Path, m: &Manifest) -> Result<DiffOutcome> {
         bail!(
             "no built library in {} (run `rust-anything build {}` first)",
             crate_dir.join("cs").display(),
-            crate_dir.display()
+            crate::app::cli_path(crate_dir)
         );
     }
     let _lock = crate::harness_c::driver_lock(crate_dir)?;

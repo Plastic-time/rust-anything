@@ -1468,7 +1468,7 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
                 "{}: gate fails ({}): run `rust-anything gate {}`",
                 unit.crate_name,
                 failed.join(", "),
-                dir.display()
+                crate::app::cli_path(dir)
             ));
         }
     }

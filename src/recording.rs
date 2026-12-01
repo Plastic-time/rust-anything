@@ -368,7 +368,7 @@ pub fn stale(crate_dir: &Path, m: &Manifest) -> Option<String> {
             "{} changed since it was recorded: re-run `rust-anything record {}` so the port is \
              checked against what the original does now",
             m.unit,
-            crate_dir.display()
+            crate::app::cli_path(crate_dir)
         )
     })
 }
@@ -471,7 +471,7 @@ pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verificati
                 "{} is missing although {RECORDED_FROM} says a recording was made: run \
                  `rust-anything record {}` again",
                 crate::harness::CASES,
-                crate_dir.display()
+                crate::app::cli_path(crate_dir)
             ));
             return v;
         }
@@ -479,7 +479,7 @@ pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verificati
     };
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     v.cases = lines.len();
-    let dir = crate_dir.display();
+    let dir = crate::app::cli_path(crate_dir);
     let legacy = legacy_marked(crate_dir);
     let saved: Option<Value> = std::fs::read_to_string(crate_dir.join(RECORDED_FROM))
         .ok()

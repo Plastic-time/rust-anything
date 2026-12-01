@@ -381,7 +381,7 @@ pub fn diff(
         bail!(
             "no {} for the device ABI {abi}; run `rust-anything build {crate} --profile android --abi {abi}` first",
             lib.display(),
-            crate = crate_dir.display()
+            crate = crate::app::cli_path(crate_dir)
         );
     }
     if crate::harness::sources_newer_than(crate_dir, &lib) {
@@ -389,7 +389,7 @@ pub fn diff(
             "{} is older than the crate's sources, so diff would test the previous port; run \
              `rust-anything build {crate} --profile android --abi {abi}` first",
             lib.display(),
-            crate = crate_dir.display()
+            crate = crate::app::cli_path(crate_dir)
         );
     }
     let work = work_dir(crate_dir, "diff")?;

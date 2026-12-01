@@ -187,7 +187,7 @@ pub fn diff(crate_dir: &Path, manifest: &Manifest, ignore_key_order: bool) -> Re
         bail!(
             "no built library in {} (run `rust-anything build {}` first)",
             dir.display(),
-            crate_dir.display()
+            crate::app::cli_path(crate_dir)
         );
     }
     let driver = driver(crate_dir)?;
@@ -226,7 +226,7 @@ pub fn bench(crate_dir: &Path, manifest: &Manifest, min_ms: u64) -> Result<Vec<B
         bail!(
             "no built library in {} (run `rust-anything build {}` first)",
             dir.display(),
-            crate_dir.display()
+            crate::app::cli_path(crate_dir)
         );
     }
     let driver = driver(crate_dir)?;

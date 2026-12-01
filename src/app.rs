@@ -970,12 +970,40 @@ pub(crate) fn shell_quote(word: &str) -> String {
     }
 }
 
+/// A path in a command that a message tells the user to run, quoted when a shell would split or
+/// change it, so the command still works when pasted.
+pub fn cli_path(path: impl AsRef<Path>) -> String {
+    cli_word(&path.as_ref().display().to_string(), cfg!(windows))
+}
+
+/// `word` as `shell_quote` writes it, except on Windows (`windows`), where it is pasted into cmd
+/// as often as into PowerShell or Git Bash: bare when none of them would change it (a `\` does
+/// not), else in double quotes, which all three take. A `"`, `$`, `` ` ``, `%` or `!`, or a final
+/// `\` that would escape the closing quote, is not safe in double quotes everywhere; such a word
+/// gets `shell_quote`'s single quotes, which PowerShell and Git Bash take.
+fn cli_word(word: &str, windows: bool) -> String {
+    if !windows {
+        return shell_quote(word);
+    }
+    let bare = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_alphanumeric() || r"\/:.-_+=".contains(c));
+    if bare {
+        word.to_string()
+    } else if word.contains(['"', '$', '`', '%', '!']) || word.ends_with('\\') {
+        shell_quote(word)
+    } else {
+        format!("\"{word}\"")
+    }
+}
+
 /// Format a repository path argument for CLI hints, omitted when the caller passed `.`.
 pub fn cli_root_arg(root: &Path) -> String {
     if root == Path::new(".") {
         String::new()
     } else {
-        format!(" {}", shell_quote(&root.display().to_string()))
+        format!(" {}", cli_path(root))
     }
 }
 
@@ -4052,6 +4080,11 @@ mod tests {
         assert_eq!(shell_quote("$HOME"), "'$HOME'");
         assert_eq!(shell_quote("*.rs"), "'*.rs'");
         assert_eq!(shell_quote("a;b"), "'a;b'");
+        assert_eq!(
+            shell_quote("--node-arg=--import=tsx"),
+            "--node-arg=--import=tsx"
+        );
+        assert_eq!(shell_quote("$(x)"), "'$(x)'");
     }
 
     #[test]
@@ -4064,6 +4097,43 @@ mod tests {
             "tests-format-typescript-conformance-types-never-never-ts"
         );
         assert_eq!(slug(&a).len(), 23);
+    }
+
+    #[test]
+    fn a_path_in_a_hint_survives_being_pasted() {
+        // Linux and macOS: `shell_quote`.
+        assert_eq!(cli_word("rust/slug-rs", false), "rust/slug-rs");
+        assert_eq!(
+            cli_word("/home/me/my project/rust/slug-rs", false),
+            "'/home/me/my project/rust/slug-rs'"
+        );
+        // Windows: a path cmd can take bare stays bare, a space gets double quotes, and what
+        // double quotes do not protect everywhere gets single quotes.
+        assert_eq!(
+            cli_word(r"C:\Users\me\AppData\Local\Temp\x-rs", true),
+            r"C:\Users\me\AppData\Local\Temp\x-rs"
+        );
+        assert_eq!(cli_word("rust/slug-rs", true), "rust/slug-rs");
+        assert_eq!(
+            cli_word(r"C:\Users\First Last\My Projects\rust\slug-rs", true),
+            r#""C:\Users\First Last\My Projects\rust\slug-rs""#
+        );
+        assert_eq!(cli_word(r"C:\pay$\x", true), r"'C:\pay$\x'");
+        assert_eq!(cli_word(r"C:\100%\x", true), r"'C:\100%\x'");
+        assert_eq!(cli_word(r"C:\my dir\", true), r"'C:\my dir\'");
+        assert_eq!(cli_word(r"C:\it's here\x", true), r#""C:\it's here\x""#);
+        // A pasted hint is split the way `app record` splits a command line.
+        for windows in [false, true] {
+            let hint = format!(
+                "rust-anything record {}",
+                cli_word("/home/me/my project/rust/x", windows)
+            );
+            assert_eq!(
+                shell_split(&hint).unwrap(),
+                ["rust-anything", "record", "/home/me/my project/rust/x"],
+                "{hint}"
+            );
+        }
     }
 
     #[test]

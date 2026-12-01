@@ -441,6 +441,12 @@ command needs between 1.5 and 2 MB of stack, and Windows gives the main thread 1
 its arguments, while the release build and Linux (8 MB) were fine. `main` runs `run` on a thread
 with an 8 MB stack, and the Windows CI job runs a few CLI tests to keep it that way.
 
+**A suggested command broke when pasted.** `bridge` printed `rust-anything record <crate>` with
+the crate folder as `display()` shows it, so a folder with a space (`C:\Users\First Last\...`)
+split into two arguments. A path in a command that a message tells the user to run goes through
+`app::cli_path` (`shell_quote` on Linux and macOS; on Windows bare when it can be, else double
+quotes, since cmd takes no single quotes); the descriptive mention of the same path stays as it is.
+
 **Two sessions edited one checkout.** When another agent is working in the repository, work in
 a separate worktree and bring the change over when its files do not overlap.
 

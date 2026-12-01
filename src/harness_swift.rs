@@ -459,7 +459,7 @@ pub fn diff(crate_dir: &Path, m: &Manifest) -> Result<DiffOutcome> {
         bail!(
             "no built library in {} (run `rust-anything build {}` first)",
             swift_dir(crate_dir).display(),
-            crate_dir.display()
+            crate::app::cli_path(crate_dir)
         );
     }
     let cases: Vec<Value> = std::fs::read_to_string(&path)?

@@ -156,7 +156,7 @@ pub fn diff(crate_dir: &Path, m: &Manifest) -> Result<DiffOutcome> {
         bail!(
             "no built library in {} (run `rust-anything build {}` first)",
             crate_dir.join("ps").display(),
-            crate_dir.display()
+            crate::app::cli_path(crate_dir)
         );
     }
     let out = crate::harness::fresh_result(crate_dir, "diff")?;
