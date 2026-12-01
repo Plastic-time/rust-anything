@@ -2230,7 +2230,7 @@ fn held_out_check(
              `rust-anything gate {dir} --held-out-seed {seed} --held-out-cases {cases}{node}`; \
              `rust-anything fuzz {dir} --seed {seed} --cases {cases} --keep{node}` adds the fresh \
              failures to the recording",
-            dir = crate::app::cli_path(crate_dir),
+            dir = crate::app::quoted_cli_path(crate_dir),
             seed = outcome.seed,
             node = node_args
                 .iter()

@@ -962,23 +962,31 @@ pub(crate) fn shell_quote(word: &str) -> String {
     }
 }
 
-/// A path in a command that a message tells the user to run, quoted when a shell would split or
-/// change it, so the command still works when pasted.
+/// Format a path for a suggested command. Keep a cmd-compatible spelling for simple Windows
+/// paths with backticks or typographic quotes when the hint previously printed them bare.
 pub fn cli_path(path: impl AsRef<Path>) -> String {
+    format_cli_path(path.as_ref(), true)
+}
+
+pub(crate) fn quoted_cli_path(path: &Path) -> String {
+    format_cli_path(path, false)
+}
+
+fn format_cli_path(path: &Path, previously_bare: bool) -> String {
     let native_windows = cfg!(windows) && std::env::var_os("MSYSTEM").is_none();
-    cli_word(&path.as_ref().display().to_string(), native_windows)
+    cli_word(&path.to_string_lossy(), native_windows, previously_bare)
 }
 
 /// Native Windows hints use PowerShell syntax. Prefer double quotes for ordinary paths with
 /// spaces so the same hint also works in cmd. Git Bash uses the POSIX form.
-fn cli_word(word: &str, native_windows: bool) -> String {
+fn cli_word(word: &str, native_windows: bool, previously_bare: bool) -> String {
     if !native_windows {
         return shell_quote(word);
     }
     // A terminal separator describes a directory. The dot keeps the closing quote away from
     // the backslash in the native argument parser (notably in Windows PowerShell 5.1).
     if word.ends_with('\\') && !word.starts_with(r"\\?\") {
-        return cli_word(&format!("{word}."), true);
+        return cli_word(&format!("{word}."), true, previously_bare);
     }
     let bare = !word.is_empty()
         && word
@@ -987,6 +995,16 @@ fn cli_word(word: &str, native_windows: bool) -> String {
     if bare {
         word.to_string()
     } else if word.contains(['"', '“', '”', '„', '`']) || word.ends_with('\\') {
+        // cmd reads PowerShell's single quotes literally. Preserve a previously bare argument
+        // only if it contains no whitespace, interpolation or command operators.
+        if previously_bare
+            && !word.ends_with('`')
+            && word
+                .chars()
+                .all(|c| c.is_alphanumeric() || r"\/:._-+=“”„`".contains(c))
+        {
+            return word.to_owned();
+        }
         let mut literal = String::from("'");
         for c in word.chars() {
             if matches!(c, '\'' | '‘' | '’' | '‚' | '‛') {
@@ -1032,7 +1050,7 @@ pub fn cli_root_arg(root: &Path) -> String {
     if root == Path::new(".") {
         String::new()
     } else {
-        format!(" {}", cli_path(root))
+        format!(" {}", quoted_cli_path(root))
     }
 }
 
@@ -4386,6 +4404,7 @@ mod tests {
 
     #[test]
     fn a_path_in_a_hint_survives_being_pasted() {
+        let cli_word = |word, windows| super::cli_word(word, windows, true);
         // Linux and macOS: `shell_quote`.
         assert_eq!(cli_word("rust/slug-rs", false), "rust/slug-rs");
         assert_eq!(
@@ -4410,6 +4429,17 @@ mod tests {
         assert_eq!(cli_word(r"\\server\share", false), r"'\\server\share'");
         assert_eq!(cli_word(r"C:\my dir\", true), r#""C:\my dir\.""#);
         assert_eq!(cli_word(r"C:\it's here\x", true), r#""C:\it's here\x""#);
+        for plain in [r"C:\repo\version`2", r"C:\repo\“Beta”"] {
+            assert_eq!(cli_word(plain, true), plain);
+            assert_eq!(super::cli_word(plain, true, false), format!("'{plain}'"));
+        }
+        for quoted in [
+            r"C:\my docs\version`2",
+            r"C:\docs&notes\“Beta”",
+            r"C:\$repo\“Beta”",
+        ] {
+            assert_eq!(cli_word(quoted, true), format!("'{quoted}'"));
+        }
         // A pasted hint is split the way `app record` splits a command line.
         for windows in [false, true] {
             let hint = format!(
