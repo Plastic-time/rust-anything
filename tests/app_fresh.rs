@@ -342,7 +342,13 @@ fn concurrent_fresh_records_of_one_repo_succeed_and_leave_no_pending_folder() {
             String::from_utf8(out.stdout).unwrap()
         };
         git(&["init", "-q"]);
-        let visible = git(&["ls-files", "--others", "--exclude-standard", "--", "rust"]);
+        let visible = git(&[
+            "ls-files",
+            "--others",
+            "--exclude-per-directory=.gitignore",
+            "--",
+            "rust",
+        ]);
         assert!(visible.contains("rust/app-cases/build.stdout"), "{visible}");
         assert!(
             visible.lines().all(|p| p.starts_with("rust/app-cases/")),
