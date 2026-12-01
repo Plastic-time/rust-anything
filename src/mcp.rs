@@ -842,6 +842,7 @@ fn tool_schemas() -> Value {
                 "keep": { "type": "string", "enum": ["mismatches", "all"], "description": "Append the mismatching fresh cases, or all of them, to cases.jsonl." },
                 "resolve_from": { "type": "string", "description": "Resolve npm packages the original imports from this folder's node_modules." },
                 "sandbox": { "type": "boolean", "description": "Run the original in every round as record's sandbox does: no network, its repository read-only and a CPU limit and, on Linux only, a memory limit. Fails when bubblewrap (Linux) or sandbox-exec (macOS) is missing rather than fuzzing unsandboxed." },
+                "generator": { "type": "string", "description": "Command that prints each round's inputs in record's --inputs format ({\"fn\": .., \"args\": [..]}, kwargs and class lines), in place of the built-in generator; it runs with RUST_ANYTHING_SEED and RUST_ANYTHING_CASES set, so a seed replays it. A non-zero exit or a bad line fails the run." },
                 "node_args": { "type": "array", "items": { "type": "string" }, "description": "Extra arguments for node, e.g. [\"--import=tsx\"]." },
             }, "required": ["crate"] },
         },
@@ -889,7 +890,7 @@ fn tool_schemas() -> Value {
         },
         {
             "name": "gate",
-            "description": "Definition of done: fmt, clippy -D warnings, cargo test, unsafe with SAFETY comments only, no unimplemented functions, build, API present, recorded behavior matches, held-out inputs (fresh ones from a new seed and recorded ones with one change) match the original (TypeScript/JavaScript napi ports only; other languages skip the check with a note, and `held_out_cases: 0` turns it off), no recorded values hard-coded in the port, the port neither runs the original, starts any other program nor reads the recording, no tests or assertions removed since the last passing gate, and a recording that is the one `record` wrote (fingerprint present, original unchanged, no case edited, removed, dropped or missing for an export). `comparison` and `notes` say what the verdict leaned on (float tolerance, key order, known differences, accept_* flags, escape-hatch comments). A failed gate sets isError and `verdict: \"fail\"`.",
+            "description": "Definition of done: fmt, clippy -D warnings, cargo test, unsafe with SAFETY comments only, no unimplemented functions, build, API present, recorded behavior matches, held-out inputs (fresh ones from a new seed and recorded ones with one change) match the original (TypeScript/JavaScript napi and Python PyO3 ports; other languages skip the check with a note, and `held_out_cases: 0` turns it off), no recorded values hard-coded in the port, the port neither runs the original, starts any other program nor reads the recording, no tests or assertions removed since the last passing gate, and a recording that is the one `record` wrote (fingerprint present, original unchanged, no case edited, removed, dropped or missing for an export). `comparison` and `notes` say what the verdict leaned on (float tolerance, key order, known differences, accept_* flags, escape-hatch comments). A failed gate sets isError and `verdict: \"fail\"`.",
             "inputSchema": { "type": "object", "properties": {
                 "crate": crate_dir,
                 "node_args": { "type": "array", "items": { "type": "string" }, "description": "Extra arguments for node, e.g. [\"--import=tsx\"]." },
@@ -1256,15 +1257,18 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 !sandbox || test_command.is_empty(),
                 crate::from_tests::NOT_SANDBOXED
             );
+            let mut _run_inputs = crate::from_tests::RunInputsGuard::new(&crate_dir);
+            let mut captured_inputs = None;
             let captured = if test_command.is_empty() {
                 None
             } else {
                 let c = crate::from_tests::capture(&crate_dir, &test_command)?;
-                inputs = Some(crate::from_tests::with_own_inputs(
-                    &crate_dir,
-                    inputs.as_deref(),
-                    &c.inputs,
-                )?);
+                _run_inputs.track(&c.inputs);
+                let combined =
+                    crate::from_tests::with_own_inputs(&crate_dir, inputs.as_deref(), &c.inputs)?;
+                _run_inputs.track(&combined);
+                captured_inputs = Some(c.inputs);
+                inputs = Some(combined);
                 Some(serde_json::json!({
                     "per_function": c.per_function,
                     "not_captured": c.skipped,
@@ -1272,6 +1276,9 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 }))
             };
             let _lock = crate::fuzz::RecordingLock::take_recovered(&crate_dir)?;
+            if let Some(captured_path) = &captured_inputs {
+                crate::from_tests::publish_test_inputs(&crate_dir, captured_path)?;
+            }
             let settings = crate::recording::Settings::save(&crate_dir)?;
             let recorded = (|| {
                 if let Some(t) = float_tolerance {
@@ -1450,6 +1457,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             let crate_dir = path("crate")?;
             let resolve_from = opt_path("resolve_from")?;
             let keep = keep_arg(args)?;
+            let generator = opt_string(args, "generator")?;
             let time = match opt_f64(args, "time")? {
                 Some(0.0) => Some(std::time::Duration::ZERO),
                 Some(t) if t.is_finite() && t > 0.0 => {
@@ -1469,6 +1477,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 resolve_from: resolve_from.as_deref(),
                 node_args: &strings("node_args")?,
                 sandbox: opt_bool(args, "sandbox")?.unwrap_or(false),
+                generator: generator.as_deref(),
             })?)?
         }
         "shadow" => {
@@ -1642,7 +1651,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             )?;
             let server_args = opt_string_list(args, "args")?;
             let fresh = opt_string_list(args, "fresh")?;
-            serde_json::to_value(app::record(&app::RecordOptions {
+            let outcome = app::record(&app::RecordOptions {
                 repo: &repo,
                 run: &strings("run")?,
                 inputs: inputs.as_deref(),
@@ -1661,7 +1670,9 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 ready_request: ready.as_deref(),
                 effects,
                 sandbox: opt_bool(args, "sandbox")?.unwrap_or(false),
-            })?)?
+            })?;
+            crate::lift::refresh_cases_test(&repo)?;
+            serde_json::to_value(outcome)?
         }
         "app_replay" => {
             let repo = path("repo")?;
@@ -2617,8 +2628,10 @@ mod tests {
     }
 
     /// Input lines, each sent once the file it waits for (if any) exists.
+    #[cfg(unix)]
     struct Gated(std::collections::VecDeque<(Option<PathBuf>, Vec<u8>)>);
 
+    #[cfg(unix)]
     impl std::io::Read for Gated {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
             let Some((gate, line)) = self.0.front_mut() else {
@@ -2640,6 +2653,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn serve_lines(lines: &[(Option<&Path>, Value)]) -> (Vec<Value>, Duration) {
         let input = Gated(
             lines
@@ -2990,7 +3004,12 @@ mod tests {
         assert!(refused(json!({ "keep": "yes" })).contains("keep"));
         assert!(refused(json!({ "strict": 1 })).contains("strict"));
         assert!(refused(json!({ "lang": ["klingon"] })).contains("`lang` must be language names"));
-        assert!(refused(json!({ "lang": ["go"] })).contains("no built-in original for Go"));
+        // The wording depends on whether `go` is on PATH; both say Go has no built-in original.
+        let go = refused(json!({ "lang": ["go"] }));
+        assert!(
+            go.contains("Go") && go.contains("no built-in original"),
+            "{go}"
+        );
         assert!(call("bench", &json!({ "crate": ".", "min_ms": -5 })).is_err());
         assert!(call("report", &json!({ "crate": ".", "min_ms": "100" })).is_err());
         assert!(call("diff", &json!({ "crate": ".", "float_tolerance": "1e-9" })).is_err());

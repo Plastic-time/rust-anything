@@ -701,6 +701,51 @@ fn is_call_to(call: &str, f: &ExportedFn) -> bool {
     qualified == call || qualified.ends_with(&format!(".{call}"))
 }
 
+/// The class a PHP static method belongs to (`Acme\Text\Words::count` -> `Acme\Text\Words`).
+fn php_method_owner(f: &ExportedFn) -> Option<String> {
+    let head = f.prototype.as_deref()?.split('(').next()?.trim();
+    head.split_once("::").map(|(owner, _)| owner.to_string())
+}
+
+/// PHP wrappers replace a whole class, and PHP has no partial classes: when one method of a class
+/// stays in PHP (a `void` return or `--keep`), its other methods stay too. A class with no method
+/// that could bridge keeps each method's own reason.
+fn keep_php_classes_together(planned: &mut [(ExportedFn, Option<String>)]) {
+    let mut class_stays: Vec<(String, String, String)> = Vec::new();
+    let mut class_has_export: Vec<String> = Vec::new();
+    for (f, kept) in planned.iter() {
+        let Some(owner) = php_method_owner(f) else {
+            continue;
+        };
+        if let Some(why) = kept.clone()
+            && !class_stays.iter().any(|(seen, _, _)| seen == &owner)
+        {
+            class_stays.push((owner.clone(), f.name.clone(), why));
+        }
+        if kept.is_none() && !class_has_export.contains(&owner) {
+            class_has_export.push(owner);
+        }
+    }
+    for (f, kept) in planned.iter_mut() {
+        if kept.is_some() {
+            continue;
+        }
+        let Some(owner) = php_method_owner(f) else {
+            continue;
+        };
+        if !class_has_export.contains(&owner) {
+            continue;
+        }
+        let Some((_, name, why)) = class_stays.iter().find(|(seen, _, _)| seen == &owner) else {
+            continue;
+        };
+        let class = owner.rsplit('\\').next().unwrap_or(&owner);
+        *kept = Some(format!(
+            "`{class}` has a method that stays in PHP (`{name}`: {why}), so its static methods stay"
+        ));
+    }
+}
+
 impl Manifest {
     pub fn load(crate_dir: &Path) -> Result<Self> {
         let path = crate_dir.join(MANIFEST);
@@ -1907,22 +1952,47 @@ pub fn bridge(opts: &Options) -> Result<Outcome> {
         if lang != crate::lang::Lang::Ts {
             let (functions, foreign_classes) = crate::lang::exports(lang, file, &text);
             foreign.extend(functions.iter().cloned());
-            for f in functions {
-                // The overloads of one name (Java, Kotlin, C#) stay in the original together: one
-                // name in one file, not two exports that would replace each other, whether they
-                // stay for being overloaded or because `--keep` names them.
-                let overload = f.blocker.as_deref() == Some(crate::lang::OVERLOADED);
-                match keep_reason(&opts.keep, &f.name).or_else(|| js_only_reason(&f, &[])) {
-                    Some(_)
-                        if overload && !kept_overloads.insert((f.name.clone(), f.file.clone())) => {
+            if lang == crate::lang::Lang::Php {
+                // A PHP class lives in one file: its methods get their reasons together, so one
+                // method that stays keeps the whole class.
+                let mut planned: Vec<(ExportedFn, Option<String>)> = functions
+                    .into_iter()
+                    .map(|f| {
+                        let reason =
+                            keep_reason(&opts.keep, &f.name).or_else(|| js_only_reason(&f, &[]));
+                        (f, reason)
+                    })
+                    .collect();
+                keep_php_classes_together(&mut planned);
+                for (f, reason) in planned {
+                    match reason {
+                        Some(reason) => js_only.push(JsOnly {
+                            name: f.name,
+                            file: f.file,
+                            line: f.line,
+                            reason,
+                        }),
+                        None => exports.push(f),
                     }
-                    Some(reason) => js_only.push(JsOnly {
-                        name: f.name,
-                        file: f.file,
-                        line: f.line,
-                        reason,
-                    }),
-                    None => exports.push(f),
+                }
+            } else {
+                for f in functions {
+                    // The overloads of one name (Java, Kotlin, C#) stay in the original together:
+                    // one name in one file, not two exports that would replace each other, whether
+                    // they stay for being overloaded or because `--keep` names them.
+                    let overload = f.blocker.as_deref() == Some(crate::lang::OVERLOADED);
+                    match keep_reason(&opts.keep, &f.name).or_else(|| js_only_reason(&f, &[])) {
+                        Some(_)
+                            if overload
+                                && !kept_overloads.insert((f.name.clone(), f.file.clone())) => {}
+                        Some(reason) => js_only.push(JsOnly {
+                            name: f.name,
+                            file: f.file,
+                            line: f.line,
+                            reason,
+                        }),
+                        None => exports.push(f),
+                    }
                 }
             }
             for class in foreign_classes {
@@ -3582,6 +3652,60 @@ mod tests {
                 "{stem:?} -> {name:?} should be a valid crate name"
             );
         }
+    }
+
+    fn php_method(name: &str, prototype: &str, reason: Option<&str>) -> ExportedFn {
+        ExportedFn {
+            name: name.into(),
+            prototype: Some(prototype.into()),
+            blocker: reason.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn php_keeps_a_whole_class_when_one_method_stays() {
+        let count = |reason: Option<&str>| {
+            (
+                php_method("count", "App\\Words::count(int $x)", None),
+                reason.map(str::to_string),
+            )
+        };
+        let reset = |reason: Option<&str>| {
+            (
+                php_method("reset", "App\\Words::reset()", None),
+                reason.map(str::to_string),
+            )
+        };
+
+        let mut planned = vec![count(None), reset(Some("returns nothing"))];
+        keep_php_classes_together(&mut planned);
+        assert_eq!(
+            planned[0].1.as_deref(),
+            Some(
+                "`Words` has a method that stays in PHP (`reset`: returns nothing), so its static methods stay"
+            )
+        );
+        // The method that caused the class to stay keeps its own reason.
+        assert_eq!(planned[1].1.as_deref(), Some("returns nothing"));
+
+        // A class whose methods all stay keeps each method's own reason.
+        let mut planned = vec![count(Some("first")), reset(Some("second"))];
+        keep_php_classes_together(&mut planned);
+        assert_eq!(planned[0].1.as_deref(), Some("first"));
+        assert_eq!(planned[1].1.as_deref(), Some("second"));
+
+        // `--keep` on one method keeps its class and keeps the user's reason there.
+        let mut planned = vec![count(Some("kept by `--keep`")), reset(None)];
+        keep_php_classes_together(&mut planned);
+        assert_eq!(planned[0].1.as_deref(), Some("kept by `--keep`"));
+        assert!(
+            planned[1]
+                .1
+                .as_deref()
+                .is_some_and(|why| why.contains("`count`: kept by `--keep`")),
+            "{planned:?}"
+        );
     }
 
     #[test]

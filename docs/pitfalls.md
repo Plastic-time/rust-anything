@@ -49,8 +49,8 @@ Ruby.
 `gate` replayed only `cases.jsonl`, so a port that approximated or memorised the recording passed
 (the audit's remaining structural weakness). `gate` now also runs `held-out` inputs: fresh ones
 from a clock seed and recorded arguments with one change. Keep that check in the verdict when
-changing `gate`, and never make it quiet: off (`--held-out-cases 0`), skipped (`fuzz` is only
-tested for TS/JS napi ports) and "nothing new to try" are printed as such, and inputs that were
+changing `gate`, and never make it quiet: off (`--held-out-cases 0`), skipped (a language's ports
+that `fuzz` has not been run end to end against) and "nothing new to try" are printed as such, and inputs that were
 generated but not one recorded fail. A zero-case diff reads as a pass. The check puts its cases
 into `cases.jsonl` and puts the recording back, so `fuzz` and `held-out` take a per-crate lock
 (`.rust-anything/recording.lock`). `record`, `diff`, `bench`, `gate`, `report`, `enable` and `go`
