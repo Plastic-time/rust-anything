@@ -2523,6 +2523,11 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         config.fresh = c.fresh.clone();
     }
     let norm = Normalizers::new(&config)?;
+    // Even a partial recording publishes its new name and unordered cases. Refresh the lifted
+    // test at the same point for CLI and HTTP, before a timeout or snapshot error is returned.
+    let save_config = |config: &Config| {
+        crate::lift::save_record_config(&repo, config, existing.as_ref(), &previous_skips)
+    };
     if let Some(http) = &config.http {
         let snapshot = PendingSnapshot::take(
             &repo,
@@ -2547,10 +2552,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
                 }
             }
         }
-        std::fs::write(
-            cases_dir(&repo).join(CONFIG_FILE),
-            serde_json::to_string_pretty(&config)? + "\n",
-        )?;
+        outcome.trycmd_test = save_config(&config)?;
         snapshot.commit()?;
         if let Some(message) = dropped {
             bail!("{message}");
@@ -2562,9 +2564,6 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
                     .join(crate::http::FILES_DIR),
             );
         }
-        outcome.trycmd_test =
-            crate::lift::update_cases_test(&repo, &config, existing.as_ref(), &previous_skips)?
-                .map(|(_, note)| note);
         return Ok(outcome);
     }
 
@@ -2801,10 +2800,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
     }
     meta.cases
         .retain(|name, _| dir.join(format!("{name}.toml")).is_file());
-    std::fs::write(
-        dir.join(CONFIG_FILE),
-        serde_json::to_string_pretty(&config)? + "\n",
-    )?;
+    outcome.trycmd_test = save_config(&config)?;
     snapshot.commit()?;
     meta.save(&dir)?;
     if let Some(message) = dropped {
@@ -2818,9 +2814,6 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
             let _ = std::fs::remove_dir_all(&fresh_dir);
         }
     }
-    outcome.trycmd_test =
-        crate::lift::update_cases_test(&repo, &config, existing.as_ref(), &previous_skips)?
-            .map(|(_, note)| note);
     Ok(outcome)
 }
 

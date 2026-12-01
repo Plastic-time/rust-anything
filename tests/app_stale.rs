@@ -366,6 +366,99 @@ fn a_recorded_case_whose_input_times_out_now_fails_the_recording_and_stays() {
     assert_eq!(replayed.total, 2, "{:?}", replayed.failures);
 }
 
+fn rerecord_after_timeout(tag: &str, new_name: &str) -> Option<String> {
+    if !common::have("node") {
+        return None;
+    }
+    let repo = repo(tag);
+    let script = repo.join("tool.cjs");
+    std::fs::write(&script, "console.log('steady')").unwrap();
+    std::fs::write(
+        repo.join("in.jsonl"),
+        "{\"name\":\"manual\",\"args\":[\"manual\"]}\n{\"name\":\"slow\",\"args\":[\"slow\"]}\n",
+    )
+    .unwrap();
+    let record = |name: &str| {
+        common::cli()
+            .current_dir(&repo)
+            .args([
+                "app",
+                "record",
+                ".",
+                "--no-traps",
+                "--name",
+                name,
+                "--inputs",
+                "in.jsonl",
+                "--timeout",
+                "2",
+                "--",
+                "node",
+                "tool.cjs",
+            ])
+            .output()
+            .unwrap()
+    };
+    assert!(record("tool").status.success());
+    let app = repo.join("rust/app");
+    std::fs::create_dir_all(app.join("tests")).unwrap();
+    std::fs::write(app.join("Cargo.toml"), "[package]\nname = \"tool-app\"\n").unwrap();
+    std::fs::write(app.join("rust-anything.json"),
+        r#"{"schema":"rust-anything/front-door@1","name":"tool","commands":[],"units":[],"lifted":true,"kind":"cli"}"#).unwrap();
+    let test = app.join("tests/app_cases.rs");
+    std::fs::write(
+        &test,
+        r#"#[test]
+fn recorded_cases() {
+    trycmd::TestCases::new()
+        .register_bin("tool", std::path::Path::new(env!("CARGO_BIN_EXE_tool-app")))
+        .case("../app-cases/*.toml")
+        .skip("../app-cases/manual.toml");
+}
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &script,
+        r#"
+const fs = require('node:fs');
+if (process.argv[2] === 'slow') {
+    setTimeout(() => {}, 30_000);
+} else {
+    const counter = __dirname + '/count';
+    const again = fs.existsSync(counter);
+    fs.writeFileSync(counter, '1');
+    console.log(again ? 'b\na' : 'a\nb');
+}
+"#,
+    )
+    .unwrap();
+    let failed = record(new_name);
+    assert!(!failed.status.success() && String::from_utf8_lossy(&failed.stderr).contains("slow"));
+    let config = app::Config::load(&repo).unwrap().unwrap();
+    assert_eq!(config.name, new_name);
+    assert!(config.unordered.contains_key("manual"));
+    std::fs::write(&script, "console.log('steady')").unwrap();
+    assert!(record(new_name).status.success());
+    let refreshed = std::fs::read_to_string(test).unwrap();
+    std::fs::remove_dir_all(repo).unwrap();
+    Some(refreshed)
+}
+
+#[test]
+fn a_partial_recording_cannot_turn_a_manual_skip_into_a_generated_skip() {
+    if let Some(test) = rerecord_after_timeout("partial-manual", "tool") {
+        assert!(test.contains("manual.toml"), "{test}");
+    }
+}
+
+#[test]
+fn a_partial_recording_cannot_leave_the_trycmd_binary_under_its_old_name() {
+    if let Some(test) = rerecord_after_timeout("partial-rename", "newtool") {
+        assert!(test.contains("\"newtool\""), "{test}");
+    }
+}
+
 #[test]
 fn a_folder_inside_a_removed_case_s_files_that_a_kept_case_reads_stays() {
     a_kept_case_reads_inside_two_in("nested-base", "two.in/sub");

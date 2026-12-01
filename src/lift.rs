@@ -450,7 +450,44 @@ fn cases_test_tokens(code: &str) -> impl Iterator<Item = &str> {
         .map(|m| m.as_str())
 }
 
-pub(crate) fn update_cases_test(
+pub(crate) fn save_record_config(
+    repo: &Path,
+    config: &app::Config,
+    previous: Option<&app::Config>,
+    previous_skips: &BTreeSet<String>,
+) -> Result<Option<String>> {
+    let path = app::cases_dir(repo).join(app::CONFIG_FILE);
+    let text = serde_json::to_string_pretty(config)? + "\n";
+    if !repo.join(APP_DIR).join(CASES_TEST).is_file() {
+        std::fs::write(path, text)?;
+        return Ok(None);
+    }
+    let backup = if previous.is_some() {
+        Some(std::fs::read(&path)?)
+    } else {
+        None
+    };
+    crate::setup::write(&path, &text)?;
+    match update_cases_test(repo, config, previous, previous_skips) {
+        Ok(refreshed) => Ok(refreshed.map(|(_, note)| note)),
+        Err(error) => {
+            // A retry must still recognize the test's old name and manual skips.
+            let restored = match backup {
+                Some(original) => crate::setup::write_bytes(&path, &original),
+                None => std::fs::remove_file(&path).map_err(Into::into),
+            };
+            match restored {
+                Ok(()) => Err(error),
+                Err(rollback) => Err(error.context(format!(
+                    "restoring {} also failed: {rollback}",
+                    path.display()
+                ))),
+            }
+        }
+    }
+}
+
+fn update_cases_test(
     repo: &Path,
     config: &app::Config,
     previous: Option<&app::Config>,
@@ -539,7 +576,7 @@ pub(crate) fn update_cases_test(
     };
     let after = cases_test_rs_with_manual(&config.name, binary, &skipped, reset, &manual);
     if !matches_before(&after) {
-        std::fs::write(&test, after)?;
+        crate::setup::write(&test, &after)?;
         front_door::rustfmt(&test);
     }
     let note = if reset.is_some() {
@@ -2078,6 +2115,43 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&test).unwrap(), custom);
         }
         std::fs::remove_dir_all(&repo).unwrap();
+    }
+
+    #[test]
+    fn a_failed_lifted_test_refresh_restores_the_exact_config() {
+        let repo = crate::app::temp_dir("lift-refresh-rollback").unwrap();
+        let dir = repo.join(APP_DIR);
+        std::fs::create_dir_all(dir.join("tests")).unwrap();
+        std::fs::create_dir_all(app::cases_dir(&repo)).unwrap();
+        let path = app::cases_dir(&repo).join(app::CONFIG_FILE);
+        let test = dir.join(CASES_TEST);
+        let original = cases_test_rs("old", "tool-app", &[], None);
+        std::fs::write(&test, &original).unwrap();
+        std::fs::write(
+            dir.join(STATE_FILE),
+            r#"{"schema":"s","name":"old","commands":[],"units":[],"lifted":true}"#,
+        )
+        .unwrap();
+        let old = app::Config::new("old");
+        let new = app::Config::new("new");
+        let skips = BTreeSet::new();
+        // With no Cargo.toml, the refresh fails after the new config was written.
+        assert!(save_record_config(&repo, &new, None, &skips).is_err());
+        assert!(!path.exists());
+        let bytes = "{ \"schema\":\"s\", \"name\":\"old\", \"run\":[], \"extra\":true }\r\n";
+        std::fs::write(&path, bytes).unwrap();
+        assert!(save_record_config(&repo, &new, Some(&old), &skips).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), bytes);
+        assert_eq!(std::fs::read_to_string(&test).unwrap(), original);
+
+        // A config path that cannot be replaced must not change the binary registered in
+        // an otherwise writable test.
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"tool-app\"\n").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(save_record_config(&repo, &new, None, &skips).is_err());
+        assert_eq!(std::fs::read_to_string(&test).unwrap(), original);
+        std::fs::remove_dir_all(repo).unwrap();
     }
 
     #[test]
