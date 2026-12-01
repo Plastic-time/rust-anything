@@ -33,8 +33,8 @@
   tool (#1049).
 - `analyze` and `record` warn when an exported TS/JS function passes a parameter, directly or
   through one local, to `JSON.parse`, `atob`, `Buffer.from(x, "base64" | "base64url" | "hex")`,
-  `decodeURIComponent` or `new URLSearchParams`. Generated strings almost never get past such a
-  decode, so a recording can reach 100% line coverage without varying what is inside.
+  `decodeURIComponent` or `new URLSearchParams`. Even when decoding succeeds, generated strings can
+  miss cases that depend on the decoded content (#1163).
   `analyze` names the parameter, the call and its line per function, and `record` lists the
   functions after its summary and points at `--inputs` (#1050, #679).
 - A case recorded twice (a generated input that is also a line of the inputs file) can be

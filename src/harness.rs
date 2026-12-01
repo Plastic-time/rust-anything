@@ -74,8 +74,7 @@ pub struct RecordOutcome {
     /// Functions in files that use regexes: their string parameters also got the regex traps.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub regex_functions: Vec<String>,
-    /// Functions that decode a parameter (`JSON.parse(atob(raw))`), as `name (`param`)`: most
-    /// generated values fail the decode (TS/JS).
+    /// TS/JS functions that decode a parameter, listed by function and parameter name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub decoded: Vec<String>,
     /// Inputs left out because the original ran past the per-case time limit on them.

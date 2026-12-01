@@ -1416,9 +1416,9 @@ fn run() -> Result<ExitCode> {
             }
             if !outcome.decoded.is_empty() {
                 say!(
-                    "Decoded inside: {}: most generated values fail the decode; give real \
-                     payloads with `--inputs`",
-                    outcome.decoded.join(", ")
+                    "Decoded inside: {}: {}",
+                    outcome.decoded.join(", "),
+                    rust_anything::ts::scan::DECODED_INPUT_ADVICE
                 );
             }
         }
