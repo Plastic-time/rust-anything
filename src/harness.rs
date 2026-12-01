@@ -1247,7 +1247,8 @@ pub fn build(crate_dir: &Path) -> Result<PathBuf> {
                     .arg(crate_dir.join("Cargo.toml"))
                     .env("CARGO_TARGET_DIR", &target.dir),
                 "cargo build",
-            )?;
+            )
+            .map_err(explain_libnode)?;
             let lib = manifest.lib_name();
             let release = target.dir.join("release");
             let built = [
@@ -3397,6 +3398,28 @@ fn run(cmd: &mut Command, what: &str) -> Result<()> {
     Ok(())
 }
 
+/// napi-rs's build script panics with this when a build for a `windows-gnu` target finds no
+/// `libnode.dll` to link (in `LIBNODE_PATH`, `LIBPATH` or `PATH`). Only MSYS2's Node ships one,
+/// not the Node.js installer, and builds for `windows-msvc` need none.
+const NO_LIBNODE: &str = "libnode.dll not found";
+
+/// A napi build that failed for want of `libnode.dll` gets the way out added, since napi-rs's
+/// panic names only the file.
+fn explain_libnode(err: anyhow::Error) -> anyhow::Error {
+    if !err.to_string().contains(NO_LIBNODE) {
+        return err;
+    }
+    let build_tools = crate::doctor::install_command("cc")
+        .map(|fix| format!("{fix}\n"))
+        .unwrap_or_default();
+    anyhow::anyhow!(
+        "{err}\n\nnapi-rs links a build for a `windows-gnu` Rust target against libnode.dll, which \
+         only MSYS2's Node ships, not the Node.js installer. Build with the MSVC toolchain \
+         instead, or bridge a new crate with `--kind wasm --name <name>` and record it again.\n\
+         fix: {build_tools}rustup default stable-msvc"
+    )
+}
+
 /// The names of a unit's exports, sorted and without repeats.
 fn export_names(manifest: &Manifest) -> Vec<&str> {
     let mut names: Vec<&str> = manifest.exports.iter().map(|f| f.name.as_str()).collect();
@@ -4881,6 +4904,56 @@ mod unknown_name_tests {
         assert_eq!(
             unknown_class(&unit(&["add"], &[], &[]), "Cnt"),
             "`Cnt` is not a ported class of this unit, which has no ported classes"
+        );
+    }
+}
+
+#[cfg(test)]
+mod libnode_tests {
+    use super::*;
+
+    #[test]
+    fn a_napi_build_without_libnode_gets_the_way_out() {
+        // What napi-rs 3's build script prints on `x86_64-pc-windows-gnu`, as `run` reports it.
+        let failed = anyhow::anyhow!(
+            "cargo build failed (exit code: 101):\n  thread 'main' panicked at napi-3.16.3\\build.rs:45:5:\n  \
+             libnode.dll not found in any search path\nwarning: build failed, waiting for other jobs to finish..."
+        );
+        let explained = explain_libnode(failed).to_string();
+        assert!(
+            explained.starts_with("cargo build failed (exit code: 101):"),
+            "{explained}"
+        );
+        assert!(
+            explained.contains("--kind wasm --name <name>"),
+            "{explained}"
+        );
+        // The Build Tools first, then the switch: following the `fix:` lines in order works.
+        let build_tools = crate::doctor::install_command("cc").unwrap();
+        assert!(
+            explained.ends_with(&format!("\nfix: {build_tools}\nrustup default stable-msvc")),
+            "{explained}"
+        );
+    }
+
+    #[test]
+    fn napi_s_other_libnode_panic_is_explained_too() {
+        let failed = anyhow::anyhow!(
+            "cargo build failed (exit code: 101):\n  libnode.dll not found in C:\\node"
+        );
+        assert!(
+            explain_libnode(failed)
+                .to_string()
+                .contains("rustup default stable-msvc")
+        );
+    }
+
+    #[test]
+    fn other_napi_build_failures_are_left_alone() {
+        let failed = anyhow::anyhow!("cargo build failed (exit code: 101):\nerror[E0308]");
+        assert_eq!(
+            explain_libnode(failed).to_string(),
+            "cargo build failed (exit code: 101):\nerror[E0308]"
         );
     }
 }

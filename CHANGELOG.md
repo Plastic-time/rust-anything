@@ -302,6 +302,10 @@
 - A `{"$utf16": [...]}` list whose items are not all code units (70000, -1, `true`, a nested
   value) stays a plain dict in a PyO3 port, as the Python driver already read it, instead of
   raising `ValueError: invalid $utf16 code unit` on every case (#1090, #1099 by @ege-arhan).
+- `build` (and the build step of `gate` and `go`) on a napi unit with a Rust toolchain for
+  `windows-gnu` explains napi-rs's `libnode.dll not found in any search path`: such a build links
+  against a libnode.dll that only MSYS2's Node ships. The error now gives the Build Tools command
+  `doctor` prints and `rustup default stable-msvc`, or a new crate with `--kind wasm`.
 - The Python `shadow` module takes `enc` from the driver instead of an old copy, so a port that
   returns a wrong path, `Decimal`, date, `UUID`, `Fraction` or other value of a type without a
   `__dict__` is reported as a mismatch. They all used to compare equal by type name (#1093,
