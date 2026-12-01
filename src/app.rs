@@ -2371,14 +2371,11 @@ impl AppRecordLock {
         let lock_dir = repo.join("rust/.app-record");
         std::fs::create_dir_all(&lock_dir)
             .with_context(|| format!("creating {}", lock_dir.display()))?;
-        let ignore = lock_dir.join(".gitignore");
-        match std::fs::File::create_new(&ignore) {
-            Ok(mut file) => file
-                .write_all(b"/.gitignore\n/app-record.lock\n")
-                .with_context(|| format!("writing {}", ignore.display()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && ignore.is_file() => {}
-            Err(e) => return Err(e).with_context(|| format!("creating {}", ignore.display())),
-        }
+        ensure!(
+            std::fs::symlink_metadata(&lock_dir)?.is_dir(),
+            "{} must be a directory",
+            lock_dir.display()
+        );
         let path = lock_dir.join("app-record.lock");
         if APP_RECORD_HELD.with(|held| held.borrow().iter().any(|p| p == &path)) {
             return Ok(Self(None));
@@ -2401,8 +2398,47 @@ impl AppRecordLock {
                 Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
             }
         }
+        Self::ignore_files(&lock_dir.join(".gitignore"))?;
         APP_RECORD_HELD.with(|held| held.borrow_mut().push(path.clone()));
         Ok(Self(Some((file, path))))
+    }
+
+    // The recording lock serializes repairs if a previous write stopped halfway.
+    fn ignore_files(path: &Path) -> Result<()> {
+        const RULES: &str = "/.gitignore\n/app-record.lock\n";
+        match std::fs::File::create_new(path) {
+            Ok(mut file) => {
+                return file
+                    .write_all(RULES.as_bytes())
+                    .with_context(|| format!("writing {}", path.display()));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e).with_context(|| format!("creating {}", path.display())),
+        }
+        ensure!(
+            std::fs::symlink_metadata(path)?.is_file(),
+            "{} must be a regular file",
+            path.display()
+        );
+        let mut content = std::fs::read(path)?;
+        let original_len = content.len();
+        for rule in RULES.lines().map(str::as_bytes) {
+            if content
+                .split(|&b| b == b'\n')
+                .any(|line| line.strip_suffix(b"\r").unwrap_or(line) == rule)
+            {
+                continue;
+            }
+            if !content.is_empty() && !content.ends_with(b"\n") {
+                content.push(b'\n');
+            }
+            content.extend_from_slice(rule);
+            content.push(b'\n');
+        }
+        if content.len() != original_len {
+            crate::setup::replace_bytes(path, &content)?;
+        }
+        Ok(())
     }
 }
 
@@ -4209,6 +4245,42 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn recording_lock_repairs_missing_ignore_rules_on_retry() {
+        let repo = temp_dir("record-lock-ignore").unwrap();
+        let ignore = repo.join("rust/.app-record/.gitignore");
+        let both = b"/.gitignore\n/app-record.lock\n";
+        drop(AppRecordLock::take(&repo).unwrap());
+        assert_eq!(std::fs::read(&ignore).unwrap(), both);
+        for (before, after) in [
+            (&b""[..], &both[..]),
+            (b"/app-record.lock", b"/app-record.lock\n/.gitignore\n"),
+            (
+                b"# mine\r\n/app-record.lock\r\n/.gitignore",
+                b"# mine\r\n/app-record.lock\r\n/.gitignore",
+            ),
+        ] {
+            std::fs::write(&ignore, before).unwrap();
+            drop(AppRecordLock::take(&repo).unwrap());
+            assert_eq!(std::fs::read(&ignore).unwrap(), after);
+        }
+        std::fs::remove_dir_all(repo).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recording_lock_leaves_a_symlinked_ignore_file_alone() {
+        let repo = temp_dir("record-lock-symlink").unwrap();
+        let dir = repo.join("rust/.app-record");
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = repo.join("custom");
+        std::fs::write(&target, "custom\n").unwrap();
+        std::os::unix::fs::symlink(&target, dir.join(".gitignore")).unwrap();
+        assert!(AppRecordLock::take(&repo).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"custom\n");
+        std::fs::remove_dir_all(repo).unwrap();
+    }
 
     #[test]
     fn a_snapshot_that_cannot_be_put_in_place_keeps_the_last_one() {

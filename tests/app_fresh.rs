@@ -309,6 +309,13 @@ fn concurrent_fresh_records_of_one_repo_succeed_and_leave_no_pending_folder() {
             .unwrap()
     };
 
+    let lock_dir = repo.join("rust/.app-record");
+    std::fs::create_dir_all(&lock_dir).unwrap();
+    let ignore = lock_dir.join(".gitignore");
+    // A previous recorder stopped halfway through the second rule. Keep custom rules,
+    // including bytes which need not be UTF-8, and recognize an existing CRLF rule.
+    let partial = b"/cache-\xff\r\n/.gitignore\r\n/app-rec";
+    std::fs::write(&ignore, partial).unwrap();
     let first = start(&repo, "tmp1");
     let second = start(&repo.join("fixtures/.."), "tmp2");
     for child in [first, second] {
@@ -327,6 +334,10 @@ fn concurrent_fresh_records_of_one_repo_succeed_and_leave_no_pending_folder() {
     assert_eq!(runs[0], runs[1], "recordings overlapped: {runs:?}");
     assert_eq!(runs[2], runs[3], "recordings overlapped: {runs:?}");
     assert!(!repo.join("target").exists(), "record created target/");
+    assert_eq!(
+        std::fs::read(&ignore).unwrap(),
+        [partial.as_slice(), b"\n/app-record.lock\n"].concat()
+    );
     if common::have("git") {
         let git = |args: &[&str]| {
             let out = Command::new("git")
