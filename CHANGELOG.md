@@ -299,6 +299,11 @@
   Valid reports from completed indexes are kept when another index aborts, handwritten tests at
   that path are preserved rather than overwritten, and execution errors report the check failure
   directly instead of pointing at `src/port.rs`.
+- `record` and `diff` on a C unit (and `gate`, `bench` and the others that run `diff`) say on
+  Windows that the C driver needs Linux or macOS (WSL on Windows), since it runs each case in a
+  forked process. They used to fail inside the driver with `AttributeError: module 'os' has no
+  attribute 'fork'`, or with only `exit code: 9009` when `python3` was the Store's stand-in;
+  `record` compiled the original first.
 - A `{"$utf16": [...]}` list whose items are not all code units (70000, -1, `true`, a nested
   value) stays a plain dict in a PyO3 port, as the Python driver already read it, instead of
   raising `ValueError: invalid $utf16 code unit` on every case (#1090, #1099 by @ege-arhan).
