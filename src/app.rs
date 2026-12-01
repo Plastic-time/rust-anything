@@ -730,18 +730,10 @@ fn run_in(
         (out_reader.finish(), err_reader.finish())
     };
 
-    let mut cwd_forms = vec![work.to_string_lossy().into_owned()];
-    if let Ok(real) = work.canonical() {
-        cwd_forms.insert(0, real.to_string_lossy().into_owned());
-    }
+    let cwd_forms = cwd_forms(&work);
     let redact = |bytes: Vec<u8>| -> Vec<u8> {
         match String::from_utf8(bytes) {
-            Ok(mut text) => {
-                for form in &cwd_forms {
-                    text = text.replace(form.as_str(), "[CWD]");
-                }
-                text.into_bytes()
-            }
+            Ok(text) => redact_cwd(text, &cwd_forms).into_bytes(),
             Err(e) => e.into_bytes(),
         }
     };
@@ -977,6 +969,35 @@ pub fn cli_root_arg(root: &Path) -> String {
     } else {
         format!(" {}", shell_quote(&root.display().to_string()))
     }
+}
+
+/// The spellings of the case's folder that become `[CWD]`: resolved, as given, and each of those
+/// with its backslashes doubled.
+fn cwd_forms(work: &Path) -> Vec<String> {
+    let mut forms = vec![work.to_string_lossy().into_owned()];
+    if let Ok(real) = work.canonical() {
+        forms.insert(0, real.to_string_lossy().into_owned());
+    }
+    with_escaped_backslashes(forms)
+}
+
+/// `forms`, then each one that holds a `\` with it doubled, the way a JSON string or a JS error's
+/// `path` prints a Windows path.
+fn with_escaped_backslashes(mut forms: Vec<String>) -> Vec<String> {
+    let escaped: Vec<String> = forms
+        .iter()
+        .filter(|f| f.contains('\\'))
+        .map(|f| f.replace('\\', r"\\"))
+        .collect();
+    forms.extend(escaped);
+    forms
+}
+
+fn redact_cwd(mut text: String, forms: &[String]) -> String {
+    for form in forms {
+        text = text.replace(form.as_str(), "[CWD]");
+    }
+    text
 }
 
 /// The lines of `text`, each as it is: a `\r` stays, and a lone `\n` is one empty line, not none.
@@ -4052,6 +4073,49 @@ mod tests {
         assert_eq!(shell_quote("$HOME"), "'$HOME'");
         assert_eq!(shell_quote("*.rs"), "'*.rs'");
         assert_eq!(shell_quote("a;b"), "'a;b'");
+    }
+
+    #[test]
+    fn the_case_folder_is_redacted_where_a_program_escapes_its_backslashes() {
+        let work = r"C:\Users\me\AppData\Local\Temp\rust-anything-app-run-4242-7\cwd";
+        let forms = with_escaped_backslashes(vec![work.to_string()]);
+        // Node's ENOENT error: the message has the plain path, the `path` field the escaped one.
+        let stderr = format!(
+            "Error: ENOENT: no such file or directory, open '{work}\\notes.txt'\n  path: '{}\\\\notes.txt'\n",
+            work.replace('\\', r"\\")
+        );
+        assert_eq!(
+            redact_cwd(stderr, &forms),
+            "Error: ENOENT: no such file or directory, open '[CWD]\\notes.txt'\n  path: '[CWD]\\\\notes.txt'\n"
+        );
+        let json = format!("{{\"cwd\":\"{}\"}}", work.replace('\\', r"\\"));
+        assert_eq!(redact_cwd(json, &forms), r#"{"cwd":"[CWD]"}"#);
+        // Another folder that only shares a prefix with the case folder stays.
+        let other = r"C:\Users\me\AppData\Local\Temp\other".to_string();
+        assert_eq!(redact_cwd(other.clone(), &forms), other);
+
+        let posix = "/tmp/rust-anything-app-run-4242-7/cwd";
+        let forms = with_escaped_backslashes(vec![posix.to_string()]);
+        assert_eq!(forms, [posix]);
+        assert_eq!(
+            redact_cwd(format!("open '{posix}/notes.txt'"), &forms),
+            "open '[CWD]/notes.txt'"
+        );
+    }
+
+    #[test]
+    fn a_case_folder_with_a_backslash_is_redacted_plain_and_doubled() {
+        let root = temp_dir("cwd-forms").unwrap();
+        // Nested folders on Windows, one folder whose name holds a backslash elsewhere: either
+        // way the path has a `\` to double.
+        let work = root.join(r"case\cwd");
+        std::fs::create_dir_all(&work).unwrap();
+        let forms = cwd_forms(&work);
+        let shown = work.canonical().unwrap().to_string_lossy().into_owned();
+        let doubled = shown.replace('\\', r"\\");
+        let redacted = redact_cwd(format!("{shown}\n{{\"cwd\":\"{doubled}\"}}\n"), &forms);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(redacted, "[CWD]\n{\"cwd\":\"[CWD]\"}\n");
     }
 
     #[test]

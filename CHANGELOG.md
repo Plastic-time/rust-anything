@@ -306,6 +306,10 @@
   returns a wrong path, `Decimal`, date, `UUID`, `Fraction` or other value of a type without a
   `__dict__` is reported as a mismatch. They all used to compare equal by type name (#1093,
   #1101 by @m3lonxd).
+- `app record` on Windows also turns the case's folder into `[CWD]` where the original prints it
+  with doubled backslashes, as a JSON string or the `path` of Node's `ENOENT` error does. The temp
+  folder, with the user's name and the recording process's id in it, used to stay in the committed
+  case, so replaying the original from another process failed those cases.
 
 ## 5.1.0 (2026-11-30)
 
