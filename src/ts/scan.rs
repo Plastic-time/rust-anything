@@ -1085,7 +1085,7 @@ mod tests {
             // Only builds JSON.
             "export function f(o: object) { return JSON.stringify(o) }",
             "export const f = (s: string) => JSON.stringify({ s })",
-            // Text, not an encoding that generated strings fail.
+            // Encodes the string as UTF-8 bytes.
             "export function f(s: string) { return Buffer.from(s, 'utf8') }",
             "export function f(s: string) { return Buffer.from(s) }",
             // Decodes a constant, not the parameter.

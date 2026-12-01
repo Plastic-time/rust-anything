@@ -494,8 +494,9 @@ usually lives outside the recording, so know where the edges are:
   only with `--pin-clock`, which fixes the time zone.
 - **Arguments decoded inside the function.** When a parameter goes into `JSON.parse`, `atob`,
   `Buffer.from(x, "base64" | "base64url" | "hex")`, `decodeURIComponent` or
-  `new URLSearchParams`, directly or through one local, almost every generated string fails the
-  decode. The recording can then reach 100% line coverage and still never vary what is inside.
+  `new URLSearchParams`, directly or through one local, generated strings can miss cases that
+  depend on the decoded content. For example, `new URLSearchParams(raw).get('a')` accepts any
+  string, but only a query with an `a` parameter exercises a lookup that finds a value.
   `analyze` names the parameter and the call for each such function, and `record` lists them
   after its summary. Record real payloads with `--inputs`. TS/JS only; Python's `json.loads`
   and `base64.b64decode` are not checked yet.
