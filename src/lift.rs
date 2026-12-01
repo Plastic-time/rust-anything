@@ -433,7 +433,19 @@ pub(crate) fn previous_cases_test_skips(
     {
         // An invalid old normalizer can be fixed by this recording. If its old skips cannot
         // be inferred, preserve any live skips in the test.
-        return recording_skips(repo, config).unwrap_or_default();
+        let mut skips = recording_skips(repo, config).unwrap_or_default();
+        let dir = app::cases_dir(repo);
+        let meta = app::CaseMeta::load(&dir).ok().flatten();
+        // A failed refresh can leave newer case files beside the previous config and metadata.
+        // Only trust a file-derived skip if those files still match the completed recording.
+        skips.retain(|name| {
+            config.unordered.contains_key(name)
+                || meta
+                    .as_ref()
+                    .and_then(|m| m.cases.get(name))
+                    .is_some_and(|entry| entry.digest == app::case_digest(&dir, name))
+        });
+        return skips;
     }
     BTreeSet::new()
 }
@@ -2151,6 +2163,70 @@ mod tests {
         std::fs::create_dir(&path).unwrap();
         assert!(save_record_config(&repo, &new, None, &skips).is_err());
         assert_eq!(std::fs::read_to_string(&test).unwrap(), original);
+        std::fs::remove_dir_all(repo).unwrap();
+    }
+
+    #[test]
+    fn retry_after_a_failed_refresh_preserves_a_hand_added_skip() {
+        let repo = app::temp_dir("lift-retry-skips").unwrap();
+        let dir = repo.join(APP_DIR);
+        let cases = app::cases_dir(&repo);
+        std::fs::create_dir_all(dir.join("tests")).unwrap();
+        std::fs::create_dir_all(&cases).unwrap();
+        let mut old = app::Config::new("tool");
+        old.normalizers.insert("trace".into(), "first\nlast".into());
+        std::fs::write(
+            cases.join(app::CONFIG_FILE),
+            serde_json::to_vec(&old).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join(STATE_FILE),
+            r#"{"schema":"s","name":"tool","commands":[],"units":[],"lifted":true}"#,
+        )
+        .unwrap();
+        let test = dir.join(CASES_TEST);
+        let manual = "manual".to_string();
+        let automatic = "automatic".to_string();
+        let original = cases_test_rs("tool", "tool-app", &[&automatic, &manual], None);
+        std::fs::write(&test, &original).unwrap();
+        let mut meta = app::CaseMeta::default();
+        for (name, stdout) in [(&automatic, "[..]\n"), (&manual, "stable\n")] {
+            std::fs::write(cases.join(format!("{name}.toml")), "bin.name = \"tool\"\n").unwrap();
+            std::fs::write(cases.join(format!("{name}.stdout")), stdout).unwrap();
+            meta.cases.insert(
+                name.clone(),
+                app::CaseEntry {
+                    digest: app::case_digest(&cases, name),
+                    wild: vec![],
+                },
+            );
+        }
+        meta.save(&cases).unwrap();
+        let previous = previous_cases_test_skips(&repo, Some(&old));
+        assert_eq!(previous, BTreeSet::from([automatic.clone()]));
+
+        // The recorder has already written new stdout when refreshing without Cargo.toml fails.
+        std::fs::write(cases.join("manual.stdout"), "[..]\n").unwrap();
+        assert!(save_record_config(&repo, &old, Some(&old), &previous).is_err());
+        assert_eq!(std::fs::read_to_string(&test).unwrap(), original);
+
+        let retry = previous_cases_test_skips(&repo, Some(&old));
+        for name in [&automatic, &manual] {
+            std::fs::write(cases.join(format!("{name}.stdout")), "stable\n").unwrap();
+        }
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"tool-app\"\n").unwrap();
+        save_record_config(&repo, &old, Some(&old), &retry).unwrap();
+        let refreshed = std::fs::read_to_string(&test).unwrap();
+        assert!(
+            refreshed.contains("manual.toml") && refreshed.contains(MANUAL_SKIP),
+            "{refreshed}"
+        );
+        assert!(!refreshed.contains("automatic.toml"), "{refreshed}");
+        // Legacy recordings have no digest to distinguish an unmarked skip from a hand edit.
+        std::fs::remove_file(cases.join(app::META_FILE)).unwrap();
+        std::fs::write(cases.join("manual.stdout"), "[..]\n").unwrap();
+        assert!(previous_cases_test_skips(&repo, Some(&old)).is_empty());
         std::fs::remove_dir_all(repo).unwrap();
     }
 

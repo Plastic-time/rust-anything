@@ -2423,12 +2423,6 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
     let _record_lock = AppRecordLock::take(&repo)?;
     let existing = Config::load(&repo)?;
     let previous_skips = crate::lift::previous_cases_test_skips(&repo, existing.as_ref());
-    // The names the last recording wrote, and whether it wrote them to `http/` or to the CLI
-    // folder: they are a recording's only in that folder.
-    let (previous, previous_http) = existing
-        .as_ref()
-        .map(|c| (c.recorded.clone(), c.http.is_some()))
-        .unwrap_or_default();
     let run = if !opts.run.is_empty() {
         opts.run.to_vec()
     } else if let Some(c) = &existing {
@@ -2537,26 +2531,10 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
                 .join(crate::http::FILES_DIR),
         )?;
         let mut outcome = crate::http::record(&repo, &config, &norm, opts, snapshot.path())?;
-        config.unordered = unordered_of(&outcome.noise);
-        let dropped = recording_dropped(&outcome);
-        let kept_before = if previous_http { &previous[..] } else { &[] };
-        drop_stale(
-            &mut outcome,
-            if dropped.is_some() { &[] } else { kept_before },
-        )?;
-        config.recorded = outcome.recorded.clone();
-        if dropped.is_some() {
-            for name in kept_before {
-                if !config.recorded.contains(name) {
-                    config.recorded.push(name.clone());
-                }
-            }
-        }
+        let dropped = update_recorded_cases(&mut config, existing.as_ref(), &mut outcome)?;
         outcome.trycmd_test = save_config(&config)?;
         snapshot.commit()?;
-        if let Some(message) = dropped {
-            bail!("{message}");
-        }
+        check_recording_complete(dropped, outcome.trycmd_test.as_deref())?;
         if config.http.as_ref().is_some_and(|h| h.fresh.is_empty()) {
             let _ = std::fs::remove_dir_all(
                 cases_dir(&repo)
@@ -2778,23 +2756,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
             outcome.unstable.push(name.clone());
         }
     }
-    config.unordered = unordered_of(&outcome.noise);
-    // A recording that lost cases (one timed out, or none was written) must not also lose the
-    // ones recorded before: they stay, and the command fails so nobody reads it as complete.
-    let dropped = recording_dropped(&outcome);
-    let kept_before = if previous_http { &[] } else { &previous[..] };
-    drop_stale(
-        &mut outcome,
-        if dropped.is_some() { &[] } else { kept_before },
-    )?;
-    config.recorded = outcome.recorded.clone();
-    if dropped.is_some() {
-        for name in kept_before {
-            if !config.recorded.contains(name) && dir.join(format!("{name}.toml")).is_file() {
-                config.recorded.push(name.clone());
-            }
-        }
-    }
+    let dropped = update_recorded_cases(&mut config, existing.as_ref(), &mut outcome)?;
     for name in &outcome.stale {
         meta.cases.remove(name);
     }
@@ -2803,9 +2765,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
     outcome.trycmd_test = save_config(&config)?;
     snapshot.commit()?;
     meta.save(&dir)?;
-    if let Some(message) = dropped {
-        bail!("{message}");
-    }
+    check_recording_complete(dropped, outcome.trycmd_test.as_deref())?;
     if config.fresh.is_empty() {
         let fresh_dir = dir.join(FRESH_DIR);
         let retained_reads = bases_read(&dir, &BTreeSet::new());
@@ -2965,6 +2925,46 @@ pub(crate) fn recording_dropped(outcome: &RecordOutcome) -> Option<String> {
         outcome.timed_out.join(", "),
         outcome.cases
     ))
+}
+
+fn check_recording_complete(dropped: Option<String>, note: Option<&str>) -> Result<()> {
+    match (dropped, note) {
+        (Some(message), Some(note)) => bail!("{message}\n{note}"),
+        (Some(message), None) => bail!("{message}"),
+        (None, _) => Ok(()),
+    }
+}
+
+/// When a partial recording retains an earlier case file, keep the comparison rules that
+/// belong to that file. Re-recorded cases take their rules only from this run.
+fn update_recorded_cases(
+    config: &mut Config,
+    previous: Option<&Config>,
+    outcome: &mut RecordOutcome,
+) -> Result<Option<String>> {
+    let previous = previous.filter(|old| old.http.is_some() == config.http.is_some());
+    let dropped = recording_dropped(outcome);
+    let stale_from = previous.filter(|_| dropped.is_none());
+    drop_stale(
+        outcome,
+        stale_from.map_or(&[], |old| old.recorded.as_slice()),
+    )?;
+    config.recorded.clone_from(&outcome.recorded);
+    config.unordered = unordered_of(&outcome.noise);
+    if dropped.is_some()
+        && let Some(old) = previous
+    {
+        let mut kept: BTreeSet<_> = outcome.kept.iter().collect();
+        for name in &old.recorded {
+            if kept.remove(name) && outcome.dir.join(format!("{name}.toml")).is_file() {
+                config.recorded.push(name.clone());
+                if let Some(fields) = old.unordered.get(name) {
+                    config.unordered.insert(name.clone(), fields.clone());
+                }
+            }
+        }
+    }
+    Ok(dropped)
 }
 
 fn unordered_of(noise: &[Noise]) -> BTreeMap<String, Vec<String>> {

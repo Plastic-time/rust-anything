@@ -366,6 +366,15 @@ fn a_recorded_case_whose_input_times_out_now_fails_the_recording_and_stays() {
     assert_eq!(replayed.total, 2, "{:?}", replayed.failures);
 }
 
+fn lifted_test_path(repo: &Path) -> PathBuf {
+    let app = repo.join("rust/app");
+    std::fs::create_dir_all(app.join("tests")).unwrap();
+    std::fs::write(app.join("Cargo.toml"), "[package]\nname = \"tool-app\"\n").unwrap();
+    std::fs::write(app.join("rust-anything.json"),
+        r#"{"schema":"rust-anything/front-door@1","name":"tool","commands":[],"units":[],"lifted":true,"kind":"cli"}"#).unwrap();
+    app.join("tests/app_cases.rs")
+}
+
 fn rerecord_after_timeout(tag: &str, new_name: &str) -> Option<String> {
     if !common::have("node") {
         return None;
@@ -400,12 +409,7 @@ fn rerecord_after_timeout(tag: &str, new_name: &str) -> Option<String> {
             .unwrap()
     };
     assert!(record("tool").status.success());
-    let app = repo.join("rust/app");
-    std::fs::create_dir_all(app.join("tests")).unwrap();
-    std::fs::write(app.join("Cargo.toml"), "[package]\nname = \"tool-app\"\n").unwrap();
-    std::fs::write(app.join("rust-anything.json"),
-        r#"{"schema":"rust-anything/front-door@1","name":"tool","commands":[],"units":[],"lifted":true,"kind":"cli"}"#).unwrap();
-    let test = app.join("tests/app_cases.rs");
+    let test = lifted_test_path(&repo);
     std::fs::write(
         &test,
         r#"#[test]
@@ -457,6 +461,112 @@ fn a_partial_recording_cannot_leave_the_trycmd_binary_under_its_old_name() {
     if let Some(test) = rerecord_after_timeout("partial-rename", "newtool") {
         assert!(test.contains("\"newtool\""), "{test}");
     }
+}
+
+fn check_partial_recording_guidance(tag: &str, http: bool) {
+    if !common::have("node") {
+        return;
+    }
+    let repo = repo(tag);
+    std::fs::write(
+        repo.join("tool.cjs"),
+        r#"
+const fs = require('node:fs');
+function slow(key) { return key === 'slow' && fs.existsSync(__dirname + '/partial'); }
+if (process.argv[2] === 'server') {
+    require('node:http').createServer((req, res) => {
+        if (!slow(req.url.slice(1))) res.end('steady\n');
+    }).listen(process.env.PORT, '127.0.0.1');
+} else if (slow(process.argv[2])) {
+    setTimeout(() => {}, 30_000);
+} else {
+    console.log('steady');
+}
+"#,
+    )
+    .unwrap();
+    let inputs = if http {
+        "{\"name\":\"stable\",\"path\":\"/stable\"}\n{\"name\":\"slow\",\"path\":\"/slow\"}\n"
+    } else {
+        "{\"name\":\"stable\",\"args\":[\"stable\"]}\n{\"name\":\"slow\",\"args\":[\"slow\"]}\n"
+    };
+    std::fs::write(repo.join("in.jsonl"), inputs).unwrap();
+    let record = || {
+        let mut cmd = common::cli();
+        cmd.current_dir(&repo).args([
+            "app",
+            "record",
+            ".",
+            "--no-traps",
+            "--name",
+            "tool",
+            "--inputs",
+            "in.jsonl",
+            "--timeout",
+            "2",
+        ]);
+        if http {
+            cmd.arg("--http");
+        }
+        cmd.args(["--", "node", "tool.cjs"]);
+        if http {
+            cmd.arg("server");
+        }
+        cmd.output().unwrap()
+    };
+    assert!(record().status.success());
+    let cases = app::cases_dir(&repo);
+    let config_path = cases.join(app::CONFIG_FILE);
+    let mut previous = app::Config::load(&repo).unwrap().unwrap();
+    let field = if http { "body" } else { "stdout" };
+    for name in ["slow", "stable", "deleted"] {
+        previous.unordered.insert(name.into(), vec![field.into()]);
+    }
+    previous.recorded.push("deleted".into());
+    std::fs::write(&config_path, serde_json::to_string(&previous).unwrap()).unwrap();
+    let test = lifted_test_path(&repo);
+    let custom = "#[cfg(unix)]\r\n#[test]\r\nfn recorded_cases() {}\r\n";
+    std::fs::write(&test, custom).unwrap();
+    std::fs::write(repo.join("partial"), "").unwrap();
+    let failed = record();
+    let error = String::from_utf8_lossy(&failed.stderr);
+    let config = app::Config::load(&repo).unwrap().unwrap();
+    assert_eq!(std::fs::read(&test).unwrap(), custom.as_bytes());
+    assert!(
+        !failed.status.success() && error.contains("did not answer"),
+        "{error}"
+    );
+    assert!(
+        error.contains("required trycmd skips: slow.toml"),
+        "{error}"
+    );
+    assert_eq!(
+        config.unordered,
+        [("slow".into(), vec![field.into()])].into_iter().collect()
+    );
+    assert!(!config.recorded.iter().any(|name| name == "deleted"));
+    if http {
+        // An old HTTP case may still be on disk after switching to CLI. A new HTTP record
+        // must not import the CLI recording's rule for a case with the same name.
+        let mut cli = config;
+        cli.http = None;
+        std::fs::write(&config_path, serde_json::to_string(&cli).unwrap()).unwrap();
+        assert!(!record().status.success());
+        let current = app::Config::load(&repo).unwrap().unwrap();
+        assert_eq!(current.recorded, ["stable"]);
+        assert!(current.unordered.is_empty(), "{:?}", current.unordered);
+    }
+    std::fs::remove_dir_all(repo).unwrap();
+}
+
+#[test]
+fn a_partial_cli_record_keeps_retained_order_metadata_and_reports_test_guidance() {
+    check_partial_recording_guidance("partial-cli-guidance", false);
+}
+
+#[test]
+fn a_partial_http_record_keeps_retained_order_metadata_and_reports_test_guidance() {
+    check_partial_recording_guidance("partial-http-guidance", true);
 }
 
 #[test]
