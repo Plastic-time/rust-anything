@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-- Re-recording a lifted CLI keeps hand-added trycmd skips for cases that still exist.
-  If you edited the test in another way, `app record` leaves the file as you wrote it
-  and lists the skips the new recording needs (#1169).
+- A Python parameter whose default is neither `None` nor a literal (`def to_az_el(dec, ha,
+  lat=LAT)`) tells an explicit `None` from an argument left out: the PyO3 binding reads it with
+  `from_py_with`, so `to_az_el(1, 0, None)` reaches `port.rs` as `Some(Value::Null)` and
+  `to_az_el(1, 0)` as `None`. Before, both arrived as `None`, and a recorded case where the
+  original raises on the explicit `None` could not match. `refresh` regenerates the bindings
+  (#1157).
 - `gate`'s `runtime` check judges a path dependency's `include_str!` and `#[path]` against that
   dependency's own crate: a library the port moved into after a hand lift (`core-lib = { path =
   "../core/lib" }`) can keep `#[path = "port/doors.rs"] mod doors;` and include its own
@@ -25,6 +28,9 @@
 - `app record` on a lifted app rewrites `rust/app/tests/app_cases.rs` with the skips the new
   recording needs: the list `app lift` chose stayed as it was, so cases recorded after the lift
   that trycmd cannot check failed `cargo test` while `app replay` passed them (#1145).
+- Re-recording a lifted CLI keeps hand-added trycmd skips for cases that still exist.
+  If you edited the test in another way, `app record` leaves the file as you wrote it
+  and lists the skips the new recording needs (#1169).
 - `app record` says when it skips an `--inputs` line that repeats an earlier case (the same
   arguments, stdin, environment and files): the summary counts them (`1644 from inputs, 17
   duplicate inputs skipped`), a line names each with the case it repeats, and `--json` has them
