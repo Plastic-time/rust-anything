@@ -2362,25 +2362,12 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 ready_request: ready.as_deref(),
                 sandbox,
             })?;
-            // A lifted app's trycmd test chose its skips from the old recording.
-            let refreshed = lift::refresh_cases_test(&repo)?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&outcome)?);
                 return Ok(ExitCode::SUCCESS);
             }
-            if let Some(skipped) = refreshed {
-                let reset = app::Config::load(&repo)?
-                    .and_then(|config| config.effects)
-                    .is_some_and(|effects| effects.db_reset.is_some());
-                if reset {
-                    say!(
-                        "Updated rust/app/tests/app_cases.rs for the new cases: the test stays ignored, since trycmd cannot run the --db-reset command before each case (`app replay` checks them)"
-                    );
-                } else {
-                    say!(
-                        "Updated rust/app/tests/app_cases.rs for the new cases: trycmd skips {skipped} that `app replay` still checks"
-                    );
-                }
+            if let Some(note) = &outcome.trycmd_test {
+                say!("{note}");
             }
             say!(
                 "{}",

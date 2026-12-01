@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Re-recording a lifted CLI keeps hand-added trycmd skips for cases that still exist.
+  If you edited the test in another way, `app record` leaves the file as you wrote it
+  and lists the skips the new recording needs (#1169).
 - `gate`'s `runtime` check judges a path dependency's `include_str!` and `#[path]` against that
   dependency's own crate: a library the port moved into after a hand lift (`core-lib = { path =
   "../core/lib" }`) can keep `#[path = "port/doors.rs"] mod doors;` and include its own

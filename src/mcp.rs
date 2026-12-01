@@ -1671,7 +1671,6 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 effects,
                 sandbox: opt_bool(args, "sandbox")?.unwrap_or(false),
             })?;
-            crate::lift::refresh_cases_test(&repo)?;
             serde_json::to_value(outcome)?
         }
         "app_replay" => {

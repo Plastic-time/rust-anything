@@ -1886,6 +1886,9 @@ fn is_zero(n: &usize) -> bool {
 
 #[derive(Debug, Serialize)]
 pub struct RecordOutcome {
+    /// How the trycmd test in a lifted app was refreshed, or what to change by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trycmd_test: Option<String>,
     pub dir: PathBuf,
     pub run: Vec<String>,
     pub cases: usize,
@@ -2419,6 +2422,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         .with_context(|| format!("no folder {}", opts.repo.display()))?;
     let _record_lock = AppRecordLock::take(&repo)?;
     let existing = Config::load(&repo)?;
+    let previous_skips = crate::lift::previous_cases_test_skips(&repo, existing.as_ref());
     // The names the last recording wrote, and whether it wrote them to `http/` or to the CLI
     // folder: they are a recording's only in that folder.
     let (previous, previous_http) = existing
@@ -2558,6 +2562,9 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
                     .join(crate::http::FILES_DIR),
             );
         }
+        outcome.trycmd_test =
+            crate::lift::update_cases_test(&repo, &config, existing.as_ref(), &previous_skips)?
+                .map(|(_, note)| note);
         return Ok(outcome);
     }
 
@@ -2672,6 +2679,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
     let dir = cases_dir(&repo);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let mut outcome = RecordOutcome {
+        trycmd_test: None,
         dir: dir.clone(),
         run: config.run.clone(),
         cases: 0,
@@ -2810,6 +2818,9 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
             let _ = std::fs::remove_dir_all(&fresh_dir);
         }
     }
+    outcome.trycmd_test =
+        crate::lift::update_cases_test(&repo, &config, existing.as_ref(), &previous_skips)?
+            .map(|(_, note)| note);
     Ok(outcome)
 }
 
