@@ -3406,17 +3406,32 @@ const NO_LIBNODE: &str = "libnode.dll not found";
 /// A napi build that failed for want of `libnode.dll` gets the way out added, since napi-rs's
 /// panic names only the file.
 fn explain_libnode(err: anyhow::Error) -> anyhow::Error {
+    explain_libnode_with(err, std::env::var("RUSTUP_TOOLCHAIN").ok().as_deref())
+}
+
+/// [`explain_libnode`] with the `RUSTUP_TOOLCHAIN` the build ran under: one that names a GNU
+/// toolchain overrides `rustup default`, so the fix says to change it too.
+fn explain_libnode_with(err: anyhow::Error, rustup_toolchain: Option<&str>) -> anyhow::Error {
     if !err.to_string().contains(NO_LIBNODE) {
         return err;
     }
     let build_tools = crate::doctor::install_command("cc")
         .map(|fix| format!("{fix}\n"))
         .unwrap_or_default();
+    let toolchain = rustup_toolchain
+        .filter(|t| t.contains("gnu"))
+        .map(|t| {
+            format!(
+                "\nRUSTUP_TOOLCHAIN is set to `{t}`, which overrides the default: unset it, or set \
+                 it to stable-msvc"
+            )
+        })
+        .unwrap_or_default();
     anyhow::anyhow!(
         "{err}\n\nnapi-rs links a build for a `windows-gnu` Rust target against libnode.dll, which \
          only MSYS2's Node ships, not the Node.js installer. Build with the MSVC toolchain \
          instead, or bridge a new crate with `--kind wasm --name <name>` and record it again.\n\
-         fix: {build_tools}rustup default stable-msvc"
+         fix: {build_tools}rustup default stable-msvc{toolchain}"
     )
 }
 
@@ -4919,7 +4934,7 @@ mod libnode_tests {
             "cargo build failed (exit code: 101):\n  thread 'main' panicked at napi-3.16.3\\build.rs:45:5:\n  \
              libnode.dll not found in any search path\nwarning: build failed, waiting for other jobs to finish..."
         );
-        let explained = explain_libnode(failed).to_string();
+        let explained = explain_libnode_with(failed, None).to_string();
         assert!(
             explained.starts_with("cargo build failed (exit code: 101):"),
             "{explained}"
@@ -4942,7 +4957,7 @@ mod libnode_tests {
             "cargo build failed (exit code: 101):\n  libnode.dll not found in C:\\node"
         );
         assert!(
-            explain_libnode(failed)
+            explain_libnode_with(failed, None)
                 .to_string()
                 .contains("rustup default stable-msvc")
         );
@@ -4952,9 +4967,25 @@ mod libnode_tests {
     fn other_napi_build_failures_are_left_alone() {
         let failed = anyhow::anyhow!("cargo build failed (exit code: 101):\nerror[E0308]");
         assert_eq!(
-            explain_libnode(failed).to_string(),
+            explain_libnode_with(failed, None).to_string(),
             "cargo build failed (exit code: 101):\nerror[E0308]"
         );
+    }
+
+    #[test]
+    fn a_gnu_rustup_toolchain_override_is_named_in_the_fix() {
+        let failed = || anyhow::anyhow!("libnode.dll not found in any search path");
+        let gnu = explain_libnode_with(failed(), Some("stable-x86_64-pc-windows-gnu")).to_string();
+        assert!(
+            gnu.ends_with(
+                "\nrustup default stable-msvc\nRUSTUP_TOOLCHAIN is set to \
+                 `stable-x86_64-pc-windows-gnu`, which overrides the default: unset it, or set it \
+                 to stable-msvc"
+            ),
+            "{gnu}"
+        );
+        let msvc = explain_libnode_with(failed(), Some("stable-msvc")).to_string();
+        assert!(msvc.ends_with("\nrustup default stable-msvc"), "{msvc}");
     }
 }
 
