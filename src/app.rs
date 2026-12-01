@@ -965,26 +965,63 @@ pub(crate) fn shell_quote(word: &str) -> String {
 /// A path in a command that a message tells the user to run, quoted when a shell would split or
 /// change it, so the command still works when pasted.
 pub fn cli_path(path: impl AsRef<Path>) -> String {
-    cli_word(&path.as_ref().display().to_string(), cfg!(windows))
+    let native_windows = cfg!(windows) && std::env::var_os("MSYSTEM").is_none();
+    cli_word(&path.as_ref().display().to_string(), native_windows)
 }
 
-/// `word` as `shell_quote` writes it, except on Windows (`windows`), where it is pasted into cmd
-/// as often as into PowerShell or Git Bash: bare when none of them would change it (a `\` does
-/// not), else in double quotes, which all three take. A `"`, `$`, `` ` ``, `%` or `!`, or a final
-/// `\` that would escape the closing quote, is not safe in double quotes everywhere; such a word
-/// gets `shell_quote`'s single quotes, which PowerShell and Git Bash take.
-fn cli_word(word: &str, windows: bool) -> String {
-    if !windows {
+/// Native Windows hints use PowerShell syntax. Prefer double quotes for ordinary paths with
+/// spaces so the same hint also works in cmd. Git Bash uses the POSIX form.
+fn cli_word(word: &str, native_windows: bool) -> String {
+    if !native_windows {
         return shell_quote(word);
+    }
+    // A terminal separator describes a directory. The dot keeps the closing quote away from
+    // the backslash in the native argument parser (notably in Windows PowerShell 5.1).
+    if word.ends_with('\\') && !word.starts_with(r"\\?\") {
+        return cli_word(&format!("{word}."), true);
     }
     let bare = !word.is_empty()
         && word
             .chars()
-            .all(|c| c.is_alphanumeric() || r"\/:.-_+=".contains(c));
+            .all(|c| c.is_alphanumeric() || "/:.-_+=".contains(c));
     if bare {
         word.to_string()
-    } else if word.contains(['"', '$', '`', '%', '!']) || word.ends_with('\\') {
-        shell_quote(word)
+    } else if word.contains(['"', '“', '”', '„', '`']) || word.ends_with('\\') {
+        let mut literal = String::from("'");
+        for c in word.chars() {
+            if matches!(c, '\'' | '‘' | '’' | '‚' | '‛') {
+                literal.push('\'');
+            }
+            literal.push(c);
+        }
+        literal.push('\'');
+        literal
+    } else if word.contains('$') {
+        // PowerShell expands $name inside double quotes. Leave each dollar just outside a
+        // quoted segment, where it cannot start a variable. cmd joins the same segments.
+        // Start with an unquoted prefix so PowerShell keeps all the pieces in one argument.
+        let first = word
+            .find(|c: char| !c.is_alphanumeric() && !r"\/:._-".contains(c))
+            .unwrap_or(word.len());
+        let mut out = if first == 0 {
+            String::from(r".\")
+        } else {
+            word[..first].to_owned()
+        };
+        for (i, part) in word[first..].split('$').enumerate() {
+            if i != 0 {
+                out.push('$');
+            }
+            if i == 0 && part.is_empty() {
+                continue;
+            }
+            let body = part.trim_end_matches('\\');
+            out.push('"');
+            out.push_str(body);
+            out.push('"');
+            out.push_str(&part[body.len()..]);
+        }
+        out
     } else {
         format!("\"{word}\"")
     }
@@ -4355,20 +4392,23 @@ mod tests {
             cli_word("/home/me/my project/rust/slug-rs", false),
             "'/home/me/my project/rust/slug-rs'"
         );
-        // Windows: a path cmd can take bare stays bare, a space gets double quotes, and what
-        // double quotes do not protect everywhere gets single quotes.
+        // Native Windows: ordinary drive paths use double quotes. A PowerShell interpolation
+        // or a trailing backslash in a quoted path needs a literal string.
         assert_eq!(
             cli_word(r"C:\Users\me\AppData\Local\Temp\x-rs", true),
-            r"C:\Users\me\AppData\Local\Temp\x-rs"
+            r#""C:\Users\me\AppData\Local\Temp\x-rs""#
         );
         assert_eq!(cli_word("rust/slug-rs", true), "rust/slug-rs");
         assert_eq!(
             cli_word(r"C:\Users\First Last\My Projects\rust\slug-rs", true),
             r#""C:\Users\First Last\My Projects\rust\slug-rs""#
         );
-        assert_eq!(cli_word(r"C:\pay$\x", true), r"'C:\pay$\x'");
-        assert_eq!(cli_word(r"C:\100%\x", true), r"'C:\100%\x'");
-        assert_eq!(cli_word(r"C:\my dir\", true), r"'C:\my dir\'");
+        assert_eq!(cli_word(r"C:\pay$\x", true), r#"C:\pay$"\x""#);
+        assert_eq!(cli_word(r"C:\100%\x", true), r#""C:\100%\x""#);
+        assert_eq!(cli_word(r"C:\it's $tax\x", true), r#"C:\it"'s "$"tax\x""#);
+        assert_eq!(cli_word(r"C:\Projects\demo", false), r"'C:\Projects\demo'");
+        assert_eq!(cli_word(r"\\server\share", false), r"'\\server\share'");
+        assert_eq!(cli_word(r"C:\my dir\", true), r#""C:\my dir\.""#);
         assert_eq!(cli_word(r"C:\it's here\x", true), r#""C:\it's here\x""#);
         // A pasted hint is split the way `app record` splits a command line.
         for windows in [false, true] {

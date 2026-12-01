@@ -2989,7 +2989,7 @@ mod tests {
             "No port rules yet in tests/fixtures/mini/rust/RULES.md. Add one with `rust-anything rules tests/fixtures/mini --add \"...\"`."
         );
         // Single quotes for POSIX shells, double quotes on Windows, where cmd takes no others.
-        let quoted = if cfg!(windows) {
+        let quoted = if cfg!(windows) && std::env::var_os("MSYSTEM").is_none() {
             "\"my repo\""
         } else {
             "'my repo'"

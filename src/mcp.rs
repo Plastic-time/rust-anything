@@ -2477,7 +2477,7 @@ mod tests {
         let spaced = json!({ "crate": "my app/rust/slug" });
         assert_eq!(
             failure("no recorded cases to compare", &spaced)["next"],
-            if cfg!(windows) {
+            if cfg!(windows) && std::env::var_os("MSYSTEM").is_none() {
                 "rust-anything record \"my app/rust/slug\""
             } else {
                 "rust-anything record 'my app/rust/slug'"

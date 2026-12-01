@@ -751,7 +751,7 @@ mod tests {
 
         let written_footer = markdown_with(&map, Path::new("my repo"), true);
         // Single quotes for POSIX shells, double quotes on Windows, where cmd takes no others.
-        let quoted = if cfg!(windows) {
+        let quoted = if cfg!(windows) && std::env::var_os("MSYSTEM").is_none() {
             "\"my repo\""
         } else {
             "'my repo'"
