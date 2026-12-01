@@ -316,6 +316,12 @@ fn concurrent_fresh_records_of_one_repo_succeed_and_leave_no_pending_folder() {
     // including bytes which need not be UTF-8, and recognize an existing CRLF rule.
     let partial = b"/cache-\xff\r\n/.gitignore\r\n/app-rec";
     std::fs::write(&ignore, partial).unwrap();
+    std::fs::write(lock_dir.join(".gitignore.rust-anything.321.0.tmp"), partial).unwrap();
+    std::fs::write(
+        lock_dir.join(".gitignore.rust-anything.user.notes.tmp"),
+        "user notes",
+    )
+    .unwrap();
     let first = start(&repo, "tmp1");
     let second = start(&repo.join("fixtures/.."), "tmp2");
     for child in [first, second] {
@@ -336,7 +342,11 @@ fn concurrent_fresh_records_of_one_repo_succeed_and_leave_no_pending_folder() {
     assert!(!repo.join("target").exists(), "record created target/");
     assert_eq!(
         std::fs::read(&ignore).unwrap(),
-        [partial.as_slice(), b"\n/app-record.lock\n"].concat()
+        [
+            partial.as_slice(),
+            b"\n/app-record.lock\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\n"
+        ]
+        .concat()
     );
     if common::have("git") {
         let git = |args: &[&str]| {
@@ -362,7 +372,10 @@ fn concurrent_fresh_records_of_one_repo_succeed_and_leave_no_pending_folder() {
         ]);
         assert!(visible.contains("rust/app-cases/build.stdout"), "{visible}");
         assert!(
-            visible.lines().all(|p| p.starts_with("rust/app-cases/")),
+            visible
+                .lines()
+                .filter(|p| !p.starts_with("rust/app-cases/"))
+                .eq(["rust/.app-record/.gitignore.rust-anything.user.notes.tmp"]),
             "{visible}"
         );
     }

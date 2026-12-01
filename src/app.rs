@@ -2405,7 +2405,9 @@ impl AppRecordLock {
 
     // The recording lock serializes repairs if a previous write stopped halfway.
     fn ignore_files(path: &Path) -> Result<()> {
-        const RULES: &str = "/.gitignore\n/app-record.lock\n";
+        // replace_bytes stages the repair beside .gitignore using its process ID and sequence.
+        const RULES: &str =
+            "/.gitignore\n/app-record.lock\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\n";
         match std::fs::File::create_new(path) {
             Ok(mut file) => {
                 return file
@@ -4250,15 +4252,15 @@ mod tests {
     fn recording_lock_repairs_missing_ignore_rules_on_retry() {
         let repo = temp_dir("record-lock-ignore").unwrap();
         let ignore = repo.join("rust/.app-record/.gitignore");
-        let both = b"/.gitignore\n/app-record.lock\n";
+        let rules = b"/.gitignore\n/app-record.lock\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\n";
         drop(AppRecordLock::take(&repo).unwrap());
-        assert_eq!(std::fs::read(&ignore).unwrap(), both);
+        assert_eq!(std::fs::read(&ignore).unwrap(), rules);
         for (before, after) in [
-            (&b""[..], &both[..]),
-            (b"/app-record.lock", b"/app-record.lock\n/.gitignore\n"),
+            (&b""[..], &rules[..]),
+            (b"/app-record.lock", b"/app-record.lock\n/.gitignore\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\n"),
             (
-                b"# mine\r\n/app-record.lock\r\n/.gitignore",
-                b"# mine\r\n/app-record.lock\r\n/.gitignore",
+                b"# mine\r\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\r\n/app-record.lock\r\n/.gitignore",
+                b"# mine\r\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\r\n/app-record.lock\r\n/.gitignore",
             ),
         ] {
             std::fs::write(&ignore, before).unwrap();
