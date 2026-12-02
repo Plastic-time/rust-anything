@@ -27,4 +27,4 @@ Top-level functions with scalar, string, list and assoc-array parameters bridge 
 Supported `final` classes can also bridge their public static methods. Functions using objects,
 references, variadics, callables or generators stay in PHP with the reason.
 
-CI does not install PHP, so the PHP tests run only on a machine that has it.
+CI installs PHP only on macOS, so the PHP tests run in CI there and skip on Linux and Windows.
