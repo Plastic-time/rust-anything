@@ -98,7 +98,8 @@ paths in what you commit. CI runs it on every file.
   - `tests/types_doc.rs`: every row of `docs/types.md` matches what the type mappings give. Update
     the table there when a mapping changes.
   - `tests/plugin.rs`: the plugin ships the same skill and MCP server, at the crate version.
-  - `tests/skill.rs`: every command the skill names exists in the CLI.
+  - `tests/skill.rs`: every command the skill names exists in the CLI, and this guide names every
+    file in `tests/`.
   - `tests/rules.rs`: `rules --add` appends to `rust/RULES.md` once per rule, a crate folder stands
     for its original's repository, and the agent prompt `go` writes carries the rules.
   - `tests/recording.rs`, `tests/record_cwd.rs` and `tests/record_timeout.rs`: `record` flags a
