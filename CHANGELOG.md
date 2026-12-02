@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `enable` points to the generated wrapper for PHP, C# and Swift and gives the same manual switching
+  advice as `shadow` (#1195, #1227 by @Plastic-time).
+
 ## 5.1.1 (2026-12-02)
 
 - `fuzz --generator` fails, naming the command and the seed, when the generator prints no input
@@ -359,8 +362,6 @@
     no longer read as part of a string, and `original::` inside a string is not a call.
   - `--device` runs use a device folder of their own (process id, time and a counter), so two
     hosts sharing a device, or a run after a crash, no longer share jars and results.
-  - `enable` points to the generated wrapper for PHP, C# and Swift and gives the same manual
-    switching advice as `shadow` (#1195).
   - `enable` and `disable` write a unit's files all or none, each through a temporary file: a
     failed write leaves that file whole and puts back the files already written, and a file saved while `enable` checked the module is not overwritten. If a
     file cannot be put back, `rust/audit.jsonl` lists the files that did change.
