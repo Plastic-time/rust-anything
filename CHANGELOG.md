@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- PyO3 bindings convert large structured values faster (#1072). A result is turned into Python
+  objects while it is taken apart, so it is freed as it goes instead of in a second pass over
+  the whole tree, and tuples are filled in place. Arguments no longer copy each value twice:
+  `json!` re-serialized every list, tuple, set and instance's fields put into a marker, and a
+  dict cloned each value to keep a `$dict` fallback. A tokenizer returning 1.09M tuples from a
+  3.9 MB string: converting the result went from 205 ms to 142 ms and the call from 374 ms to
+  275 ms (the original takes 413 ms on Python 3.9); passing those tuples back as an argument went
+  from 290 ms to 195 ms, and a 200k-entry nested dict from 455 ms to 140 ms. Ports and what
+  `diff` compares are unchanged; the rest of the cost is the port building `serde_json::Value`s
+  and Python creating its objects.
+- `record --messages` holds a unit's errors to their message as well as their class: saved with
+  the crate (`rust-anything.json`, and `recorded-from.json`, so turning it off by hand fails the
+  recording), and `diff` and `gate` follow it in every driver (TS/JS, Python, Java and Kotlin,
+  Ruby, PHP, C#, PowerShell, and `--batch` index checks). Off by default; then, when the
+  recording holds errors, the verdict says `error messages not compared: N recorded errors
+  checked by class only`, and `comparison` in `--json` carries `messages` and
+  `unchecked_messages`. `--no-messages` saves the opposite; also a `messages` parameter of the
+  MCP `record` tool. Before, a port that threw the right class with the wrong message passed
+  (#1073).
+- A Python `str` holding a lone surrogate (from `errors="surrogateescape"`) where the port takes a
+  Rust `String` is refused by name: `TypeError: argument 'a': str holds a lone surrogate, which a
+  Rust String cannot hold`, for a top-level `str`, `str | None` and `list[str]` parameter, a
+  string inside a structured value and a dict key alike. Before, PyO3 raised a bare
+  `UnicodeEncodeError` that named no parameter, and strings inside containers a misleading
+  `TypeError: unsupported argument type str`. `diff` shows such a case as a mismatch where the
+  original returned; the Python guide says how to carry the string instead (an untyped parameter
+  or `serde_json::Value`, which receive `{"$utf16": [...]}`). `refresh` regenerates the bindings
+  (#1074).
+- A Python parameter whose default is neither `None` nor a literal (`def to_az_el(dec, ha,
+  lat=LAT)`) tells an explicit `None` from an argument left out: the PyO3 binding reads it with
+  `from_py_with`, so `to_az_el(1, 0, None)` reaches `port.rs` as `Some(Value::Null)` and
+  `to_az_el(1, 0)` as `None`. Before, both arrived as `None`, and a recorded case where the
+  original raises on the explicit `None` could not match. `refresh` regenerates the bindings
+  (#1157).
 - `gate`'s `runtime` check judges a path dependency's `include_str!` and `#[path]` against that
   dependency's own crate: a library the port moved into after a hand lift (`core-lib = { path =
   "../core/lib" }`) can keep `#[path = "port/doors.rs"] mod doors;` and include its own
