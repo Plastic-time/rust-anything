@@ -411,6 +411,17 @@ pub fn refresh_cases_test(repo: &Path) -> Result<Option<usize>> {
 
 const CASES_TEST: &str = "tests/app_cases.rs";
 const MANUAL_SKIP: &str = "// Hand-added skip.";
+const RECORDED_SKIPS: &str = "// Automatically skipped cases: ";
+
+// A refresh can succeed before the new case metadata is saved. Keep skip ownership in
+// the test itself so a retry can still remove a skip that the new recording no longer needs.
+fn recorded_skips_header(test: &str) -> Option<(BTreeSet<String>, &str)> {
+    let (names, body) = test.strip_prefix(RECORDED_SKIPS)?.split_once('\n')?;
+    let names: Vec<String> = serde_json::from_str(names).ok()?;
+    let count = names.len();
+    let unique: BTreeSet<_> = names.into_iter().collect();
+    (unique.len() == count).then_some((unique, body))
+}
 
 fn recording_skips(repo: &Path, config: &app::Config) -> Result<BTreeSet<String>> {
     let unordered: Vec<_> = config.unordered.keys().collect();
@@ -428,9 +439,13 @@ pub(crate) fn previous_cases_test_skips(
     repo: &Path,
     config: Option<&app::Config>,
 ) -> BTreeSet<String> {
-    if repo.join(APP_DIR).join(CASES_TEST).is_file()
-        && let Some(config) = config
-    {
+    let Ok(test) = std::fs::read_to_string(repo.join(APP_DIR).join(CASES_TEST)) else {
+        return BTreeSet::new();
+    };
+    if let Some((skips, _)) = recorded_skips_header(&test) {
+        return skips;
+    }
+    if let Some(config) = config {
         // An invalid old normalizer can be fixed by this recording. If its old skips cannot
         // be inferred, preserve any live skips in the test.
         let mut skips = recording_skips(repo, config).unwrap_or_default();
@@ -515,11 +530,16 @@ fn update_cases_test(
         .as_str()
         .context("rust/app/Cargo.toml has no package name")?;
     let before = std::fs::read_to_string(&test)?;
+    let header = recorded_skips_header(&before);
+    let (previous_skips, body) = match &header {
+        Some((skips, body)) => (skips, *body),
+        None => (previous_skips, before.as_str()),
+    };
     let skip = Regex::new(&format!(r#"(?:(?P<manual>{})\s*)?\.\s*skip\s*\(\s*"\.\./app-cases/(?P<name>[\w .-]+)\.toml"\s*,?\s*\)"#, regex::escape(MANUAL_SKIP)))
         .expect("valid skip pattern");
     let mut marked = BTreeSet::new();
     let old: Vec<String> = skip
-        .captures_iter(&before)
+        .captures_iter(body)
         .map(|c| {
             let name = c["name"].to_owned();
             if c.name("manual").is_some() {
@@ -541,18 +561,12 @@ fn update_cases_test(
     let old_refs: Vec<_> = old.iter().collect();
     let old_name = previous.map_or(config.name.as_str(), |p| &p.name);
     let old_reset = previous.and_then(|p| p.effects.as_ref()?.db_reset.as_deref());
-    let matches_before =
-        |expected: &str| cases_test_tokens(&before).eq(cases_test_tokens(expected));
-    let generated = matches_before(&cases_test_rs_with_manual(
-        old_name, binary, &old_refs, old_reset, &marked,
-    )) || (previous.is_none()
-        && matches_before(&cases_test_rs_with_manual(
-            old_name,
-            binary,
-            &old_refs,
-            Some(""),
-            &marked,
-        )));
+    let matches_before = |reset| {
+        let expected = cases_test_body(old_name, binary, &old_refs, reset, &marked);
+        cases_test_tokens(body).eq(cases_test_tokens(&expected))
+    };
+    let generated = old.len() == existing.len()
+        && (matches_before(old_reset) || (previous.is_none() && matches_before(Some(""))));
     let added: Vec<_> = needed.difference(&existing).cloned().collect();
     let list = |names: Vec<String>| {
         if names.is_empty() {
@@ -587,7 +601,7 @@ fn update_cases_test(
         needed.union(&manual).collect()
     };
     let after = cases_test_rs_with_manual(&config.name, binary, &skipped, reset, &manual);
-    if !matches_before(&after) {
+    if !cases_test_tokens(&before).eq(cases_test_tokens(&after)) {
         crate::setup::write(&test, &after)?;
         front_door::rustfmt(&test);
     }
@@ -622,6 +636,22 @@ fn cases_test_rs(
 }
 
 fn cases_test_rs_with_manual(
+    case_bin: &str,
+    binary: &str,
+    unordered: &[&String],
+    reset: Option<&str>,
+    manual: &BTreeSet<String>,
+) -> String {
+    let recorded: Vec<_> = unordered
+        .iter()
+        .filter(|case| !manual.contains(**case))
+        .collect();
+    let names = serde_json::to_string(&recorded).expect("case names serialize to JSON");
+    let body = cases_test_body(case_bin, binary, unordered, reset, manual);
+    format!("{RECORDED_SKIPS}{names}\n{body}")
+}
+
+fn cases_test_body(
     case_bin: &str,
     binary: &str,
     unordered: &[&String],
@@ -2086,7 +2116,7 @@ mod tests {
         );
         let mut invalid = next.clone();
         invalid.normalizers.insert("target".into(), "[".into());
-        assert!(previous_cases_test_skips(&repo, Some(&invalid)).is_empty());
+        assert_eq!(previous_cases_test_skips(&repo, Some(&invalid)), next_skips);
         let mut reset = next.clone();
         reset.effects =
             Some(serde_json::from_value(serde_json::json!({"db_reset":"reset"})).unwrap());
@@ -2107,9 +2137,20 @@ mod tests {
         let refreshed = std::fs::read_to_string(&test).unwrap();
         assert!(!refreshed.contains("manual.toml"), "{refreshed}");
 
+        let legacy_reset = cases_test_body("tool", "tool-app", &[], Some(""), &BTreeSet::new());
+        std::fs::write(&test, legacy_reset).unwrap();
+        assert_eq!(refresh_cases_test(&repo).unwrap(), Some(1));
+        let restored = std::fs::read_to_string(&test).unwrap();
+        assert!(!restored.contains("#[ignore"), "{restored}");
+        assert!(restored.contains("listing.toml"), "{restored}");
+
+        let changed = ".skip(\"../app-cases/changed.toml\")";
         for custom in [
             refreshed.replace(".case(", ".env(\"TZ\", \"UTC\").case("),
             refreshed.replace("app-cases/*.toml", "app-cases/ *.toml"),
+            refreshed.replacen(RECORDED_SKIPS, &format!("{RECORDED_SKIPS}?"), 1),
+            refreshed.replace(r#"["changed"]"#, r#"["changed","changed"]"#),
+            refreshed.replace(changed, &format!("{changed}{changed}")),
             format!("#[cfg(unix)]\n{refreshed}"),
             merged
                 .replace(
@@ -2188,7 +2229,14 @@ mod tests {
         let test = dir.join(CASES_TEST);
         let manual = "manual".to_string();
         let automatic = "automatic".to_string();
-        let original = cases_test_rs("tool", "tool-app", &[&automatic, &manual], None);
+        // Tests written before recording-owned skips had an explicit list.
+        let original = cases_test_body(
+            "tool",
+            "tool-app",
+            &[&automatic, &manual],
+            None,
+            &BTreeSet::new(),
+        );
         std::fs::write(&test, &original).unwrap();
         let mut meta = app::CaseMeta::default();
         for (name, stdout) in [(&automatic, "[..]\n"), (&manual, "stable\n")] {
@@ -2225,8 +2273,84 @@ mod tests {
         assert!(!refreshed.contains("automatic.toml"), "{refreshed}");
         // Legacy recordings have no digest to distinguish an unmarked skip from a hand edit.
         std::fs::remove_file(cases.join(app::META_FILE)).unwrap();
+        std::fs::write(&test, &original).unwrap();
         std::fs::write(cases.join("manual.stdout"), "[..]\n").unwrap();
         assert!(previous_cases_test_skips(&repo, Some(&old)).is_empty());
+        std::fs::remove_dir_all(repo).unwrap();
+    }
+
+    #[test]
+    fn refreshed_skips_survive_stale_metadata_without_becoming_manual() {
+        let repo = app::temp_dir("lift-retry-after-refresh").unwrap();
+        let dir = repo.join(APP_DIR);
+        let cases = app::cases_dir(&repo);
+        std::fs::create_dir_all(dir.join("tests")).unwrap();
+        std::fs::create_dir_all(&cases).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"tool-app\"\n").unwrap();
+        std::fs::write(
+            dir.join(STATE_FILE),
+            r#"{"schema":"s","name":"tool","commands":[],"units":[],"lifted":true}"#,
+        )
+        .unwrap();
+        let test = dir.join(CASES_TEST);
+        let manual = ".skip(\"../app-cases/manual.toml\")";
+        let automatic = ".skip(\"../app-cases/automatic.toml\")";
+        let copied = ".skip(\"../app-cases/copied.toml\")";
+        let original = cases_test_rs("tool", "tool-app", &[], None);
+        let glob = ".case(\"../app-cases/*.toml\")";
+        std::fs::write(&test, original.replace(glob, &format!("{glob}{manual}"))).unwrap();
+        let mut config = app::Config::new("tool");
+        config
+            .normalizers
+            .insert("trace".into(), "first\nlast".into());
+        for name in ["manual", "automatic", "copied"] {
+            std::fs::write(cases.join(format!("{name}.toml")), "bin.name = \"tool\"\n").unwrap();
+        }
+        std::fs::write(cases.join("automatic.stdout"), "stable\n").unwrap();
+        let mut meta = app::CaseMeta::default();
+        meta.cases.insert(
+            "automatic".into(),
+            app::CaseEntry {
+                digest: app::case_digest(&cases, "automatic"),
+                wild: vec![],
+            },
+        );
+        meta.save(&cases).unwrap();
+        std::fs::write(
+            cases.join(app::CONFIG_FILE),
+            serde_json::to_vec(&config).unwrap(),
+        )
+        .unwrap();
+        for direct in [false, true] {
+            let previous = previous_cases_test_skips(&repo, Some(&config));
+            std::fs::write(cases.join("automatic.stdout"), "[..]\n").unwrap();
+            save_record_config(&repo, &config, Some(&config), &previous).unwrap();
+            let refreshed = std::fs::read_to_string(&test).unwrap();
+            assert!(refreshed.contains(automatic), "{refreshed}");
+            assert!(refreshed.contains(manual), "{refreshed}");
+            // Snapshot or metadata publication failed after the test was refreshed. On a retry
+            // the sidecar still describes the old stable stdout. A copied skip is a hand edit.
+            if direct {
+                std::fs::write(
+                    &test,
+                    refreshed.replace(automatic, &format!("{automatic}{copied}")),
+                )
+                .unwrap();
+            }
+            let previous = previous_cases_test_skips(&repo, Some(&config));
+            std::fs::write(cases.join("automatic.stdout"), "stable\n").unwrap();
+            if direct {
+                refresh_cases_test(&repo).unwrap();
+            } else {
+                save_record_config(&repo, &config, Some(&config), &previous).unwrap();
+            }
+            let retried = std::fs::read_to_string(&test).unwrap();
+            assert!(!retried.contains(automatic), "{retried}");
+            assert!(retried.contains(manual), "{retried}");
+            if direct {
+                assert!(retried.contains(copied), "{retried}");
+            }
+        }
         std::fs::remove_dir_all(repo).unwrap();
     }
 
