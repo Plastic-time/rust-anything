@@ -544,6 +544,8 @@
   `rust-anything obligations waive <id>... --reason "<why>"`, which takes several ids and patterns
   such as `'flag:*'`. Each decision writes an ADR in `rust/DECISIONS.md`, and commands that write
   decisions take turns through `rust/.rust-anything/obligations.lock`.
+- The contributor guide lists every integration suite. A test checks the list for missing
+  entries (#1193).
 - `gate`'s `coverage` check now fails when an export of the unit, a method included, has no
   recorded case, so a unit whose recording never called a method fails `gate`, and with it
   `app wire`, `go` and `app lift`. Record a case that calls it, bind one, or waive its id from the
