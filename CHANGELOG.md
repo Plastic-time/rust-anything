@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `fuzz --generator` fails, naming the command and the seed, when the generator prints no input
+  in a round. Before, a generator that exited 0 with no output was reported as "No fresh cases:
+  every case it generated is already in the recording" and the run passed; with `--time` it ran
+  the empty generator again every round (#1218 by @P-r-e-m-i-u-m).
+- The site's CLI reference is regenerated for 5.1.0: it was missing 13 options (`gate`'s
+  `--held-out-cases`, `--held-out-seed`, `--accept-known-diffs`, `--accept-smaller-recording`,
+  `--accept-dropped` and `--json-events`, `record`'s `--allow-dropped`, `--allow-large-tolerance`
+  on `record` and `diff`, `fuzz`'s `--sandbox` and `--generator`, `go`'s `--min-cases`,
+  `app front-door`'s `--command`) and the `selftest`, `new`, `spec` and `obligations` commands. A
+  new test, `tests/cli_help.rs`, fails with the command's name when
+  `website/content/cli-help.json` differs from the binary's `--help` (#1217 by @alex00010).
 - `app record --float-tolerance` above `1e-6` now needs `--allow-large-tolerance`, like
   `record`, and the MCP `app_record` tool takes `allow_large_tolerance`. Before, `app record`
   saved any tolerance below 1, so a recording made with `0.5` let `app replay` pass a build
