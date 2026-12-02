@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The English language overview lists all eleven supported languages. The PHP and C# pages
+  describe unit bridges and the overview lists the verified runs for both (#1196, #1230 by
+  @Plastic-time).
+
 ## 5.1.1 (2026-12-02)
 
 - `fuzz --generator` fails, naming the command and the seed, when the generator prints no input
@@ -125,8 +129,6 @@
   outside its crate, include the recording or a file in the original's language, and one whose
   folder holds the bridged crate or the original unit is judged against the bridged crate as
   before (#1158).
-- The English language overview lists all eleven supported languages. The PHP and C# pages
-  describe unit bridges and the overview lists the verified runs for both (#1196).
 - `setup` installs `new-app.md`, which `SKILL.md` links to for a new CLI app, and the MCP server serves it as
   `skill://rust-anything/new-app.md`. A test now checks that every file of the skill folder is installed (#1153).
 - `gate`'s `held-out` check runs for Python PyO3 ports, not only TypeScript/JavaScript napi
