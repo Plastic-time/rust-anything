@@ -644,7 +644,10 @@ pub fn supported(manifest: &Manifest) -> Result<()> {
 
 /// Checks whether `enable` supports the crate and points to its wrapper when a manual switch is needed.
 pub fn supported_in(crate_dir: &Path, manifest: &Manifest) -> Result<()> {
-    if let Some(advice) = crate::shadow::manual_switch_advice(crate_dir, manifest) {
+    let crate_dir = crate_dir
+        .canonical()
+        .unwrap_or_else(|_| crate_dir.to_path_buf());
+    if let Some(advice) = crate::shadow::manual_switch_advice(&crate_dir, manifest) {
         bail!("{advice}");
     }
     supported(manifest)
