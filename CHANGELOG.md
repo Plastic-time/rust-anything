@@ -167,6 +167,8 @@
   app has one root command and its flags come from every successful case. jmespath.py's `jp.py`
   got 44 "commands" (expressions such as `foo`) and lost `--ast` and `-f`, and those cases could
   never stop falling back (#1130).
+- `app front-door` names the folder it read as a library when it finds no exports. It shows
+  how to record a CLI or server first and asks library users to check the root folder (#1194).
 - Source walks leave out the repository's `rust/` folder once rust-anything works in it (a
   recording in `rust/app-cases/` or a front door in `rust/app/`), so `analyze` no longer counts
   the port's own scripts as units, entry points or dependencies: mid-port, jmespath.py read as
