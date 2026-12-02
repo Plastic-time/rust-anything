@@ -1651,7 +1651,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 "`partial` cannot be combined with `only` or `force`"
             );
             let manifest = bridge::Manifest::load(&crate_dir)?;
-            crate::enable::supported(&manifest)?;
+            crate::enable::supported_in(&crate_dir, &manifest)?;
             let _lock = crate::fuzz::RecordingLock::take_recovered(&crate_dir)?;
             let manifest = bridge::Manifest::load(&crate_dir)?;
             // The recording and the cheat guard first, as `gate` reads them.

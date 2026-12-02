@@ -1971,9 +1971,9 @@ fn run() -> Result<ExitCode> {
             force,
             json,
         } => {
-            // An unsupported crate gets the shadow-module error before any build or diff.
+            // An unsupported crate gets switching advice before any build or diff.
             let manifest = bridge::Manifest::load(&crate_dir)?;
-            rust_anything::enable::supported(&manifest)?;
+            rust_anything::enable::supported_in(&crate_dir, &manifest)?;
             let _lock = rust_anything::fuzz::RecordingLock::take_recovered(&crate_dir)?;
             let manifest = bridge::Manifest::load(&crate_dir)?;
             // The recording and the cheat guard first, as `gate` reads them: a switch-on must not
