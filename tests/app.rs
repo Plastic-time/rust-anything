@@ -14,6 +14,7 @@ use rust_anything::app::{self, RecordOptions, ReplayOptions};
 use rust_anything::drift::{self, DriftOptions};
 use rust_anything::front_door::{self, FrontDoorOptions, WireOptions};
 use rust_anything::lift::{self, LiftOptions};
+use rust_anything::walk::Canonical;
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -1568,7 +1569,7 @@ fn a_library_front_door_names_the_folder_when_no_exports_are_read() {
     let repo_name = repo.file_name().unwrap().to_str().unwrap().to_owned();
     let suggested_command = format!(
         "rust-anything app record {} -- <command>",
-        app::cli_path(&repo)
+        app::cli_path(repo.canonical().unwrap())
     );
     std::fs::remove_dir_all(&repo).unwrap();
 
