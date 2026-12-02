@@ -56,6 +56,8 @@
   say so once: `i64::MAX` is in the pool of every `int` parameter, so `gate`'s `held-out` check
   drew an overflowing input on nearly every run, and an entry only matched one exact argument
   list. The held-out line now counts the inputs such an entry accepted (#1162).
+- `bridge --as-json` explains its TS/JS scope when used on another language. The CLI and MCP
+  help name that scope as well (#1201).
 - A Python port that raises a class of the original's with its own `__str__` and a constructor
   taking more than the message (`FieldError(field, reason)`) builds the subclass that prints the
   message once per class, not on every raise, so two raises give the same type. The error now

@@ -96,8 +96,8 @@ enum Cmd {
         /// Rust, on all cores (what `profile` recommends for leaves called in loops).
         #[arg(long)]
         batch: Vec<String>,
-        /// Bridge a type parameter as JSON values (`--as-json T`) when the app only fills it
-        /// with data, instead of keeping the generic export in TS. Repeatable.
+        /// TS/JS units: bridge a type parameter as JSON values (`--as-json T`) when the app only
+        /// fills it with data, instead of keeping the generic export in TS. Repeatable.
         #[arg(long, value_name = "TYPE_PARAM")]
         as_json: Vec<String>,
         /// Global allocator for crates with batches: `mimalloc` (C; wasm keeps Rust's default)
