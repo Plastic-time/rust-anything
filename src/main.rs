@@ -801,7 +801,8 @@ enum AppCmd {
         /// Leave out the semantic-trap inputs.
         #[arg(long)]
         no_traps: bool,
-        /// Seconds before a run is killed (default 30).
+        /// Seconds before a run is killed. Saved with the cases and used by replay; a later record
+        /// keeps the saved one (30 seconds unless it was changed).
         #[arg(long)]
         timeout: Option<u64>,
         /// The app is a server: the command starts it, taking its port from PORT or `{port}`;
@@ -1971,9 +1972,9 @@ fn run() -> Result<ExitCode> {
             force,
             json,
         } => {
-            // An unsupported crate gets the shadow-module error before any build or diff.
+            // An unsupported crate gets switching advice before any build or diff.
             let manifest = bridge::Manifest::load(&crate_dir)?;
-            rust_anything::enable::supported(&manifest)?;
+            rust_anything::enable::supported_in(&crate_dir, &manifest)?;
             let _lock = rust_anything::fuzz::RecordingLock::take_recovered(&crate_dir)?;
             let manifest = bridge::Manifest::load(&crate_dir)?;
             // The recording and the cheat guard first, as `gate` reads them: a switch-on must not
@@ -3020,6 +3021,7 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 );
                 for (title, list) in [
                     ("Changed upstream", &outcome.changed),
+                    ("Recording changed", &outcome.recording),
                     ("Port failures", &outcome.failing),
                 ] {
                     if !list.is_empty() {
