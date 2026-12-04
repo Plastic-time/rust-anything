@@ -2,9 +2,6 @@
 
 ## Unreleased
 
-- The website's CLI reference shows `obligations --help` as the binary prints it, with `--lang`
-  reading `rust/obligations-source.toml`. #1504 changed the help without regenerating
-  `website/content/cli-help.json`, so `website_cli_help_matches_the_binary` failed on main.
 - `app wire` and `app lift` say that a CLI unit is reached through whole commands: `app wire`
   refuses a `rust/app/src/main.rs` that never calls `units::dispatch` (a command answered in Rust
   before it would never reach the unit), its "name the commands" error and lift's "no unit is
@@ -48,6 +45,9 @@
   named `area` and `area_inner`, gives a PyO3 crate that builds. Each `#[pyfunction]` wrapper and
   method is written as `<name>_py` in Rust, so it no longer clashes with the crate's own items;
   Python still calls `shapes.error(3)`, through the unchanged `#[pyo3(name = "error")]` (#1482).
+- The website's CLI reference shows `obligations --help` as the binary prints it, with `--lang`
+  reading `rust/obligations-source.toml`. #1504 changed the help without regenerating
+  `website/content/cli-help.json`, so `website_cli_help_matches_the_binary` failed on main.
 - `analyze` maps `laravel/framework` to Laravel Rust (`laravel-rust`, beta), with fit `partial`.
   Units that import `Illuminate\...` are no longer Blocked with "`laravel/framework` has no Rust
   equivalent". `analyze --whole-app` on an app whose `composer.json` requires `laravel/framework`
