@@ -22,10 +22,6 @@
   is accepted when it matches the file and otherwise says to write it there, instead of being
   refused. An entry where no command or flag was detected is reported as a site on that family,
   never as a library (#1477, reported by @alfa-reza).
-- On Windows, usage lines and errors name `rust-anything`, not `rust-anything.exe`, so
-  `website_cli_help_matches_the_binary` passes there and `UPDATE_CLI_HELP=1` or `npm run cli-help`
-  no longer writes `.exe` into `website/content/cli-help.json`. `npm run cli-help` finds the
-  built `rust-anything.exe` and the Windows CI job runs `tests/cli_help.rs`.
 - C: `putc`, `fputc`, `dprintf`, `vprintf` and `vfprintf` count as printing, as `printf` does,
   so `bridge` keeps a function that calls one in C with the reason ``prints (`putc`)``. Before, a
   port that dropped the output passed `diff`. A member call such as `ops->putc(c)` is still not a
@@ -61,6 +57,10 @@
 - Go: `os.Getpid()`, `os.Getppid()`, `os.Getuid()` and `os.Getgid()` count as reading the
   environment, and `time.Until()` as reading the clock, the mirror of `time.Since()`, so `bridge`
   keeps a function that calls one in Go and `analyze` counts it (#1455).
+- On Windows, usage lines and errors name `rust-anything`, not `rust-anything.exe`, so
+  `website_cli_help_matches_the_binary` passes there and `UPDATE_CLI_HELP=1` or `npm run cli-help`
+  no longer writes `.exe` into `website/content/cli-help.json`. `npm run cli-help` finds the
+  built `rust-anything.exe` and the Windows CI job runs `tests/cli_help.rs`.
 - Swift: `FileManager.default.temporaryDirectory`, `NSUserName()` and `NSFullUserName()` count as
   reading the environment, as `NSTemporaryDirectory()` and `NSHomeDirectory()` do, so `bridge` keeps
   a function that calls one in Swift and `analyze` lists it under "State outside the arguments"
