@@ -365,10 +365,11 @@ pub fn profile_for(
     command: &[String],
     lang: Option<Lang>,
 ) -> Result<Report> {
+    // The command to suggest, with the repository as the person gave it: copied as printed, it
+    // runs the same subcommand on the same folder.
+    let rerun = format!("rust-anything {caller} {}", crate::app::cli_path(root));
     if command.is_empty() {
-        bail!(
-            "give the workload to run after `--`, e.g. `rust-anything {caller} . -- node bench.mjs`"
-        );
+        bail!("give the workload to run after `--`, e.g. `{rerun} -- node bench.mjs`");
     }
     let root = crate::walk::resolve_workload_root(root, caller)?;
     let lang = lang.unwrap_or_else(|| Lang::detect(&root));
@@ -376,8 +377,8 @@ pub fn profile_for(
     let no_waits = |(functions, total_ms)| (functions, 0.0, total_ms);
     let (functions, unowned_ms, total_ms) = match lang {
         Lang::Ts => node(&root, command, work.path())?,
-        Lang::Python => python(&root, command, work.path())?,
-        Lang::Go => no_waits(go(&root, command, work.path())?),
+        Lang::Python => python(&root, command, work.path(), &rerun)?,
+        Lang::Go => no_waits(go(&root, command, work.path(), &rerun)?),
         Lang::Java => no_waits(java(&root, command, work.path())?),
         Lang::Kotlin => bail!(
             "`{caller}` does not run Kotlin workloads yet; use JFR (`jfr print --stack-depth 256`) \
@@ -780,15 +781,13 @@ for (file, line, name), (cc, nc, tt, ct, callers) in stats.items():
 json.dump(out, open(sys.argv[2], "w"))
 "#;
 
-fn python(root: &Path, command: &[String], work: &Path) -> Result<Waited> {
+fn python(root: &Path, command: &[String], work: &Path, rerun: &str) -> Result<Waited> {
     let program = Path::new(&command[0])
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     if !program.starts_with("python") {
-        bail!(
-            "for Python, give the interpreter and script: `rust-anything profile . -- python3 bench.py`"
-        );
+        bail!("for Python, give the interpreter and script: `{rerun} -- python3 bench.py`");
     }
     let stats = work.join("profile.pstats");
     let start = std::time::Instant::now();
@@ -1349,14 +1348,19 @@ fn parse_pprof_raw(root: &Path, raw: &str) -> Vec<(Vec<Option<Key>>, f64)> {
 
 /// Go: `go test` with `-cpuprofile` (Go has no profiler to attach from outside), read with
 /// `go tool pprof -raw`.
-fn go(root: &Path, command: &[String], work: &Path) -> Result<(HashMap<Key, Acc>, f64)> {
+fn go(
+    root: &Path,
+    command: &[String],
+    work: &Path,
+    rerun: &str,
+) -> Result<(HashMap<Key, Acc>, f64)> {
     let program = Path::new(&command[0])
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     if program != "go" || command.get(1).map(String::as_str) != Some("test") {
         bail!(
-            "for Go, profile a benchmark or test: `rust-anything profile . -- go test -run XXX -bench . ./pkg` \
+            "for Go, profile a benchmark or test: `{rerun} -- go test -run XXX -bench . ./pkg` \
              (Go profiles only from inside the process; `go test` adds -cpuprofile)"
         );
     }
