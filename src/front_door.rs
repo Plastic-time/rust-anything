@@ -1058,8 +1058,8 @@ fn library_front_door(
         !state.api.is_empty(),
         "read {} as a library and found no exported function or class. \
          For a CLI, first run `rust-anything app record {repo} -- <command>`. \
-         For a server, first run `rust-anything app record {repo} --http -- <command>`, with \
-         `--inputs <requests.jsonl>` for requests its docs do not show. \
+         For a server, first run `rust-anything app record {repo} --http -- <command>`; add \
+         `--inputs <requests.jsonl>` before `--` for requests its docs do not show. \
          For a library, check that this folder is its root.",
         repo.display(),
         repo = app::cli_path(repo)

@@ -1680,7 +1680,10 @@ fn a_library_front_door_names_the_folder_when_no_exports_are_read() {
     assert!(error.contains("as a library"), "{error}");
     assert!(error.contains(&suggested_command), "{error}");
     assert!(error.contains(&suggested_server), "{error}");
-    assert!(error.contains("`--inputs <requests.jsonl>`"), "{error}");
+    assert!(
+        error.contains("add `--inputs <requests.jsonl>` before `--`"),
+        "{error}"
+    );
     assert!(!error.contains("--http <"), "{error}");
     assert!(
         error.contains("check that this folder is its root"),

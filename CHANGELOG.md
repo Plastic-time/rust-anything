@@ -32,8 +32,8 @@
   method that reads one in C# and `analyze` lists it under "State outside the arguments" (#1449).
 - `app front-door`, when it reads a folder as a library and finds no export, gives the full
   server command, `` `rust-anything app record <repo> --http -- <command>` ``, and says that
-  requests its docs do not show go in `--inputs <requests.jsonl>`. Before, it said to add
-  `--http <requests.jsonl>`, but `--http` takes no value: the file was refused as an extra
+  requests its docs do not show go in `--inputs <requests.jsonl>` before `--`. Before, it said to
+  add `--http <requests.jsonl>`, but `--http` takes no value: the file was refused as an extra
   argument, or taken for the repository (#1458).
 - `docs/STATUS.md` and its Tamil copy no longer list a CLI front door under Python's `package`
   cell: `package` lays out npm packages only for the front door of a Node CLI (run as
