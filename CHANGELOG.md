@@ -15,7 +15,7 @@
   surrogates keep `$utf16`, so existing recordings stay valid. A `record --inputs` line that fails
   to parse (a JSON escape of a lone surrogate) names both markers (#1477, reported by @alfa-reza).
 - CONTRIBUTING's test list names `tests/obligations_source.rs`, so
-  `contributing_lists_every_integration_test_suite` passes again.
+  `contributing_lists_every_integration_test_suite` passes again (#1526 by @Plastic-time).
 - `obligations` reads `rust/obligations-source.toml` when the repository does not show the
   original: `lang` forces the language, `entry` names its executables (read even when ignored or
   without an extension, so the app counts as a CLI and its error paths count, but not its
