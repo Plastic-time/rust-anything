@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `docs/faq.md`, `docs/STATUS.md`, `docs/languages.md` and their Tamil copies no longer list
+  `bench` among what Swift lacks: `bench` has timed Swift crates since #1052. The Swift row of
+  `docs/STATUS.md` names `bench` among what was tested in `tests/swift.rs` (#1462).
 - `app wire` and `app lift` say that a CLI unit is reached through whole commands: `app wire`
   refuses a `rust/app/src/main.rs` that never calls `units::dispatch` (a command answered in Rust
   before it would never reach the unit), its "name the commands" error and lift's "no unit is
