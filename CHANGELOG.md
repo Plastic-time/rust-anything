@@ -26,7 +26,8 @@
   the subcommand that was run and the repository as it was given (`` `rust-anything go app --
   python3 bench.py` ``), as their unsupported-language errors already name the subcommand. Before,
   both said `rust-anything profile . -- ...`, which under `go` profiles the current folder and ports
-  nothing (#1309, #1521 by @Plastic-time).
+  nothing. A Node too old for `--cpu-prof` in `NODE_OPTIONS`, given a wrapper such as `npx`, also
+  says `go` cannot reach the node, not `profile` (#1309, #1521 by @Plastic-time).
 - C: `putc`, `fputc`, `dprintf`, `vprintf` and `vfprintf` count as printing, as `printf` does,
   so `bridge` keeps a function that calls one in C with the reason ``prints (`putc`)``. Before, a
   port that dropped the output passed `diff`. A member call such as `ops->putc(c)` is still not a
