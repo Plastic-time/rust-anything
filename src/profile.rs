@@ -376,7 +376,7 @@ pub fn profile_for(
     let work = work_dir()?;
     let no_waits = |(functions, total_ms)| (functions, 0.0, total_ms);
     let (functions, unowned_ms, total_ms) = match lang {
-        Lang::Ts => node(&root, command, work.path())?,
+        Lang::Ts => node(&root, command, work.path(), caller)?,
         Lang::Python => python(&root, command, work.path(), &rerun)?,
         Lang::Go => no_waits(go(&root, command, work.path(), &rerun)?),
         Lang::Java => no_waits(java(&root, command, work.path())?),
@@ -553,11 +553,12 @@ fn node_launch(
     refused: Option<&str>,
     dir: &Path,
     inherited: &str,
+    caller: &str,
 ) -> Result<NodeLaunch> {
     if let Some(version) = refused {
         if !is_node(&command[0]) {
             bail!(
-                "this Node ({version}) refuses --cpu-prof in NODE_OPTIONS, so `profile` cannot reach \
+                "this Node ({version}) refuses --cpu-prof in NODE_OPTIONS, so `{caller}` cannot reach \
                  the node that `{}` starts. Run the script with `node` directly, or use a newer Node \
                  (24 allows it).",
                 command[0]
@@ -584,7 +585,7 @@ fn node_launch(
     })
 }
 
-fn node(root: &Path, command: &[String], work: &Path) -> Result<Waited> {
+fn node(root: &Path, command: &[String], work: &Path, caller: &str) -> Result<Waited> {
     let dir = work.join("node");
     std::fs::create_dir_all(&dir)?;
     let probed = if is_node(&command[0]) {
@@ -594,7 +595,7 @@ fn node(root: &Path, command: &[String], work: &Path) -> Result<Waited> {
     };
     let refused = node_refusing_cpu_prof_option(probed, root);
     let inherited = std::env::var("NODE_OPTIONS").unwrap_or_default();
-    let launch = node_launch(command, refused.as_deref(), &dir, &inherited)?;
+    let launch = node_launch(command, refused.as_deref(), &dir, &inherited, caller)?;
     let mut run = Command::new(&command[0]);
     run.stdout(std::io::stderr())
         .args(&launch.args)
@@ -2872,7 +2873,7 @@ mod tests {
         let dir = crate::app::temp_dir("profile with spaces").unwrap();
         let root = dir.canonicalize().unwrap();
         let command = ["node".into(), "-e".into(), "console.log('workload')".into()];
-        let result = super::node(&root, &command, &root);
+        let result = super::node(&root, &command, &root, "profile");
         std::fs::remove_dir_all(dir).unwrap();
         assert!(result.unwrap().2 > 0.0);
     }
@@ -3445,6 +3446,7 @@ mod tests {
             Some("v22.14.0"),
             dir,
             "",
+            "profile",
         )
         .unwrap();
         assert_eq!(
@@ -3465,16 +3467,26 @@ mod tests {
             Some("v20.0.0"),
             dir,
             "",
+            "profile",
         )
         .unwrap();
         assert_eq!(by_path.args[0], "--cpu-prof");
 
         // A wrapper starts node itself, so only NODE_OPTIONS could reach it: say why it cannot.
-        let err =
-            node_launch(&cmd(&["npx", "tsx", "app.ts"]), Some("v22.14.0"), dir, "").unwrap_err();
+        // The refusal names the subcommand that was run: `go` shares this with `profile`.
+        let err = node_launch(
+            &cmd(&["npx", "tsx", "app.ts"]),
+            Some("v22.14.0"),
+            dir,
+            "",
+            "go",
+        )
+        .unwrap_err();
         let err = err.to_string();
         assert!(
-            err.contains("v22.14.0") && err.contains("`npx`") && err.contains("`node` directly"),
+            err.contains("v22.14.0")
+                && err.contains("so `go` cannot reach the node that `npx` starts")
+                && err.contains("`node` directly"),
             "{err}"
         );
 
@@ -3484,6 +3496,7 @@ mod tests {
             None,
             dir,
             "--max-old-space-size=4096",
+            "profile",
         )
         .unwrap();
         assert_eq!(launch.args, cmd(&["run", "bench"]));
