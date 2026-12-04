@@ -47,7 +47,8 @@
   Python still calls `shapes.error(3)`, through the unchanged `#[pyo3(name = "error")]` (#1482).
 - The website's CLI reference shows `obligations --help` as the binary prints it, with `--lang`
   reading `rust/obligations-source.toml`. #1504 changed the help without regenerating
-  `website/content/cli-help.json`, so `website_cli_help_matches_the_binary` failed on main.
+  `website/content/cli-help.json`, so `website_cli_help_matches_the_binary` failed on main (#1525 by
+  @Plastic-time).
 - `analyze` maps `laravel/framework` to Laravel Rust (`laravel-rust`, beta), with fit `partial`.
   Units that import `Illuminate\...` are no longer Blocked with "`laravel/framework` has no Rust
   equivalent". `analyze --whole-app` on an app whose `composer.json` requires `laravel/framework`
