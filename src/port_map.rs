@@ -30,6 +30,9 @@ pub struct PortMap {
     pub covered_by_broken: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub analyze_error: Option<String>,
+    /// `analyze`'s warning when the folder has no source file of a supported language.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_source: Option<String>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -143,6 +146,15 @@ impl PortMap {
             .filter(|p| !p.recording_problems.is_empty())
             .count()
     }
+
+    /// No port, no unit and nothing that could not be read: the folder has nothing to map.
+    fn nothing_to_map(&self) -> bool {
+        self.ports.is_empty()
+            && self.not_ported.is_empty()
+            && self.covered_by_broken == 0
+            && self.crate_errors.is_empty()
+            && self.analyze_error.is_none()
+    }
 }
 
 pub fn map(root: &Path, extra: &[PathBuf]) -> Result<PortMap> {
@@ -221,8 +233,10 @@ pub fn map(root: &Path, extra: &[PathBuf]) -> Result<PortMap> {
     }
     ports.sort_by(|a, b| a.unit.cmp(&b.unit).then(a.crate_dir.cmp(&b.crate_dir)));
 
+    let mut no_source = None;
     let (not_ported, broken_units, analyze_error) = match crate::analyze::analyze(&root) {
         Ok(report) => {
+            no_source = report.no_source_warning().map(str::to_string);
             let order = |id: &str| {
                 report
                     .start_here
@@ -273,6 +287,7 @@ pub fn map(root: &Path, extra: &[PathBuf]) -> Result<PortMap> {
         crate_errors,
         covered_by_broken: broken_units,
         analyze_error,
+        no_source,
     })
 }
 
@@ -390,6 +405,20 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
         |n| n.to_string_lossy().into(),
     );
     writeln!(out, "# Port map: {name}\n")?;
+    if map.nothing_to_map() {
+        // "0 of 0 units have a Rust port" and an offer to write the map read like a finished,
+        // empty port, where the path is most likely wrong.
+        let why = if map.no_source.is_some() {
+            upper_first(crate::analyze::NO_SOURCE)
+        } else {
+            "No unit to port was found".to_string()
+        };
+        return writeln!(
+            out,
+            "{why} under {}: there is nothing to map.",
+            repo.display()
+        );
+    }
     let ported = map.ported_units();
     let total = ported + map.not_ported.len() + map.covered_by_broken;
     write!(
@@ -603,6 +632,13 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
     }
 }
 
+fn upper_first(s: &str) -> String {
+    let mut chars = s.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
 fn list(items: &[String]) -> String {
     if items.is_empty() {
         "-".into()
@@ -629,6 +665,7 @@ mod tests {
             crate_errors: Vec::new(),
             covered_by_broken: 0,
             analyze_error: None,
+            no_source: None,
         }
     }
 
@@ -731,8 +768,14 @@ mod tests {
 
     #[test]
     fn an_empty_map_says_no_unit_was_found() {
+        // Issue #1444: no "0 of 0" count and no offer to write a map of nothing.
         let text = markdown(&empty_map());
-        assert!(text.contains("No unit to port was found."), "{text}");
+        assert!(
+            text.contains("No unit to port was found under .: there is nothing to map."),
+            "{text}"
+        );
+        assert!(!text.contains("0 of 0"), "{text}");
+        assert!(!text.contains("--write"), "{text}");
         assert!(
             !text.contains("Every unit `analyze` found has a port."),
             "{text}"
@@ -740,8 +783,62 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_with_no_source_says_so_instead_of_counting() {
+        let dir = std::env::temp_dir().join(format!("ra-map-no-source-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("README.md"), "# docs only\n").unwrap();
+        let map = super::map(&dir, &[]).unwrap();
+        let text = markdown_with(&map, Path::new("docs"), false);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(
+            map.no_source
+                .as_deref()
+                .is_some_and(|w| w.starts_with("no source files of a supported language")),
+            "{:?}",
+            map.no_source
+        );
+        assert!(
+            text.contains("No source files of a supported language (TS/JS,"),
+            "{text}"
+        );
+        assert!(
+            text.contains("PowerShell, Swift) under docs: there is nothing to map."),
+            "{text}"
+        );
+        assert!(!text.contains("0 of 0"), "{text}");
+        assert!(!text.contains("--write"), "{text}");
+        assert!(!text.contains("## Ports"), "{text}");
+    }
+
+    #[test]
+    fn a_map_with_one_unit_keeps_its_count() {
+        let mut map = empty_map();
+        map.not_ported = vec![Unported {
+            unit: "src/util.ts".into(),
+            loc: 19,
+            readiness: 94,
+            exports: 3,
+            status: crate::analyze::Status::Ready,
+            reasons: Vec::new(),
+        }];
+        let text = markdown(&map);
+        assert!(text.contains("0 of 1 unit has a Rust port."), "{text}");
+        assert!(!text.contains("nothing to map"), "{text}");
+    }
+
+    #[test]
     fn footer_names_passed_root_and_omits_commit_claim_on_stdout() {
-        let map = empty_map();
+        // A map with a unit: an empty one has no footer (issue #1444).
+        let mut map = empty_map();
+        map.not_ported = vec![Unported {
+            unit: "src/util.ts".into(),
+            loc: 19,
+            readiness: 94,
+            exports: 3,
+            status: crate::analyze::Status::Ready,
+            reasons: Vec::new(),
+        }];
         let stdout_footer = markdown_with(&map, Path::new("tests/fixtures/mini"), false);
         assert!(
             stdout_footer.contains("`rust-anything map tests/fixtures/mini --write`"),

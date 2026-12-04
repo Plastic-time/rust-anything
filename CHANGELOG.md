@@ -41,6 +41,11 @@
   (`` `rust-anything diff <crate>` shows them ``), and `gate`'s fix for a failed `ported` check
   names the crate's `src/port.rs` and `rust-anything gate <crate>`. Before, both left the crate
   out, so the command failed when run from the repository root (#1485, #1487 by @badrisatyam1-ctrl).
+- `map` on a folder with no unit and no port says so in words, as in `No source files of a
+  supported language (...) under .: there is nothing to map.`, and leaves out the `map --write`
+  hint. Before, it printed "0 of 0 units have a Rust port.", which reads like a finished, empty
+  port where the path is most likely wrong. `map --json` carries `analyze`'s warning as
+  `no_source` (#1444).
 - Python bridge: a function named `error`, `port`, `native_module` or `unpickled_error`, or two
   named `area` and `area_inner`, gives a PyO3 crate that builds. Each `#[pyfunction]` wrapper and
   method is written as `<name>_py` in Rust, so it no longer clashes with the crate's own items;
