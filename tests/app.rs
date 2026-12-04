@@ -775,11 +775,13 @@ fn lift_end_to_end(repo: &Path, run: &str, semantics: &Semantics, original: &str
 
     let blocked = lift::lift(&LiftOptions { repo }).unwrap();
     assert!(!blocked.lifted);
+    // Issue #1324: the command names the repository, a unit and a command, as front-door does.
+    let wire_hint = format!(
+        "no unit is wired yet: run `rust-anything app wire {} <unit> --command <name>` first",
+        app::cli_path(repo)
+    );
     assert!(
-        blocked
-            .blockers
-            .iter()
-            .any(|b| b.contains("no unit is wired")),
+        blocked.blockers.iter().any(|b| b.contains(&wire_hint)),
         "{:?}",
         blocked.blockers
     );
