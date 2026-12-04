@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The website's CLI reference shows `obligations --help` as the binary prints it, with `--lang`
+  reading `rust/obligations-source.toml`. #1504 changed the help without regenerating
+  `website/content/cli-help.json`, so `website_cli_help_matches_the_binary` failed on main.
 - `app wire` and `app lift` say that a CLI unit is reached through whole commands: `app wire`
   refuses a `rust/app/src/main.rs` that never calls `units::dispatch` (a command answered in Rust
   before it would never reach the unit), its "name the commands" error and lift's "no unit is
