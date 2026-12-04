@@ -1310,16 +1310,24 @@ fn check_language(lang: &Lang) {
     assert_eq!(replayed.passed, replayed.total, "{:?}", replayed.failures);
     assert_eq!(replayed.fallback.unwrap().cases, replayed.total);
     // Issue #1324: with nothing wired, lift names `app wire` with the repository and a route.
-    let unwired = lift::lift(&LiftOptions { repo: &repo }).unwrap();
-    let wire_hint = format!(
-        "no unit is wired yet: run `rust-anything app wire {} <unit> --route 'GET /path/{{param}}'` first",
-        rust_anything::app::cli_path(&repo)
-    );
-    assert!(
-        unwired.blockers.iter().any(|b| b.contains(&wire_hint)),
-        "{:?}",
-        unwired.blockers
-    );
+    // One language is enough: the blocker does not depend on it, and each lift builds and replays.
+    if lang.name == "ts" {
+        let unwired = lift::lift(&LiftOptions { repo: &repo }).unwrap();
+        let route = if cfg!(windows) && std::env::var_os("MSYSTEM").is_none() {
+            "\"GET /path/{param}\""
+        } else {
+            "'GET /path/{param}'"
+        };
+        let wire_hint = format!(
+            "no unit is wired yet: run `rust-anything app wire {} <unit> --route {route}` first",
+            rust_anything::app::cli_path(&repo)
+        );
+        assert!(
+            unwired.blockers.iter().any(|b| b.contains(&wire_hint)),
+            "{:?}",
+            unwired.blockers
+        );
+    }
 
     let unit = repo.join("rust/api-rs");
     std::fs::create_dir_all(unit.join("src")).unwrap();

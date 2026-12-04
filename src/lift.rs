@@ -1653,23 +1653,18 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
         .unwrap_or_else(|_| repo.join("rust"));
     let mut blockers = Vec::new();
     if state.units.is_empty() {
-        // The forms `app front-door` prints, with the repository as the person gave it.
-        let repo = crate::app::cli_path(opts.repo);
-        blockers.push(match state.kind {
-            AppKind::Cli => format!(
-                "no unit is wired yet: run `rust-anything app wire {repo} <unit> --command <name>` \
-                 first ({})",
+        // The command `app front-door` printed. With no recorded command, the root command is
+        // wired under the app's own name.
+        let root = (state.kind == AppKind::Cli && state.commands.is_empty())
+            .then_some(state.name.as_str());
+        let wire = front_door::wire_hint(opts.repo, state.kind, root);
+        blockers.push(if state.kind == AppKind::Cli {
+            format!(
+                "no unit is wired yet: run `{wire}` first ({})",
                 front_door::WHOLE_COMMANDS
-            ),
-            AppKind::Http => format!(
-                "no unit is wired yet: run \
-                 `rust-anything app wire {repo} <unit> --route 'GET /path/{{param}}'` first"
-            ),
-            AppKind::Library => {
-                format!(
-                    "no unit is wired yet: run `rust-anything app wire {repo} <unit crate>` first"
-                )
-            }
+            )
+        } else {
+            format!("no unit is wired yet: run `{wire}` first")
         });
     }
     let mut units = Vec::new();
