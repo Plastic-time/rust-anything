@@ -30,11 +30,11 @@
   `Environment.UserDomainName`, `Environment.GetCommandLineArgs` and `AppContext.BaseDirectory`
   count as reading the environment, as `Environment.CurrentDirectory` does, so `bridge` keeps a
   method that reads one in C# and `analyze` lists it under "State outside the arguments" (#1449).
-- `app front-door`, when it reads a folder as a library and finds no export, gives the full
-  server command, `` `rust-anything app record <repo> --http -- <command>` ``, and says that
-  requests its docs do not show go in `--inputs <requests.jsonl>` before `--`. Before, it said to
-  add `--http <requests.jsonl>`, but `--http` takes no value: the file was refused as an extra
-  argument, or taken for the repository (#1458).
+- `app front-door`, when it reads a folder as a library and finds no export, gives the full server
+  command, `` `rust-anything app record <repo> --http -- <command>` ``, and says that requests its
+  docs do not show go in `--inputs <requests.jsonl>` before `--`. Before, it said to add `--http
+  <requests.jsonl>`, but `--http` takes no value: the file was refused as an extra argument, or
+  taken for the repository (#1458, #1522 by @Plastic-time).
 - `docs/STATUS.md` and its Tamil copy no longer list a CLI front door under Python's `package`
   cell: `package` lays out npm packages only for the front door of a Node CLI (run as
   `node node_modules/<package>/<file>`) and refuses any other, such as `python3 tool.py`. The test
