@@ -486,7 +486,10 @@ fn after_a_wait<T: Send + 'static>(
         std::thread::spawn(move || decide(&root))
     };
     std::thread::sleep(std::time::Duration::from_secs(2));
-    assert!(!waiting.is_finished(), "the decision did not wait for the lock");
+    assert!(
+        !waiting.is_finished(),
+        "the decision did not wait for the lock"
+    );
     add_flag(root);
     drop(held);
     waiting.join().unwrap()
@@ -630,13 +633,27 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
     refused("check", &answer.to_string());
     assert!(!root.join("rust").exists());
 
-    // A lock folder an earlier run left: the refusal holds under the lock too.
-    std::fs::create_dir_all(root.join("rust/.rust-anything")).unwrap();
+    // A lock folder an earlier run left: the refusal holds under the lock too, and the empty lock
+    // file is all that is left.
+    let lock_dir = root.join("rust/.rust-anything");
+    std::fs::create_dir_all(&lock_dir).unwrap();
     let err = attest(&root, &[Family::Env], "x").unwrap_err();
     refused("attest", &format!("{err:#}"));
     let err = waive(&root, &["env:HOME".to_string()], "x").unwrap_err();
     refused("waive", &format!("{err:#}"));
     nothing_written(&root);
+    let left: Vec<_> = std::fs::read_dir(&lock_dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["obligations.lock"], "{left:?}");
+    assert_eq!(get(&root, "rust/.rust-anything/obligations.lock"), "");
+    let mut rust: Vec<_> = std::fs::read_dir(root.join("rust"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    rust.sort();
+    assert_eq!(rust, [".rust-anything"], "{rust:?}");
 
     // The language declared: `analyze` does not call the folder source-less, so a person may
     // still attest what they know, and `--check` lists the families.
