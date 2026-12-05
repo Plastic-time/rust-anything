@@ -719,6 +719,16 @@ fn ignored_source_of_another_language_is_named_and_is_not_a_missing_source() {
     write("venv/lib/site.py", "def site():\n    return 1\n");
     let venv = analyze(&root).unwrap();
 
+    // C# build output, ignored or not: C#'s discovery skips `obj/`, so it is no source either.
+    write(".ignore", "venv/\nobj/\n");
+    write("obj/Debug/App.AssemblyInfo.cs", "class App {}\n");
+    let obj = analyze(&root).unwrap();
+    write(".ignore", "venv/\n");
+    write("package.json", r#"{"name":"x"}"#);
+    let obj_kept = analyze(&root).unwrap().warnings;
+    std::fs::remove_file(root.join("package.json")).unwrap();
+    std::fs::remove_dir_all(root.join("obj")).unwrap();
+
     write(".ignore", "venv/\ntool.py\n");
     write("tool.py", "def tool():\n    return 1\n");
     let one = analyze(&root).unwrap();
@@ -735,6 +745,8 @@ fn ignored_source_of_another_language_is_named_and_is_not_a_missing_source() {
         kept[0]
     );
     assert!(venv.no_source_warning().is_some(), "{:?}", venv.warnings);
+    assert!(obj.no_source_warning().is_some(), "{:?}", obj.warnings);
+    assert!(obj_kept.is_empty(), "{obj_kept:?}");
     assert_eq!(one.warnings.len(), 1, "{:?}", one.warnings);
     assert!(one.no_source_warning().is_none());
     assert!(
