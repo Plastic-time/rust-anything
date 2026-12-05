@@ -99,7 +99,7 @@
   written; where `rust/.rust-anything/` is already there, the refusal comes under the lock and
   leaves that empty file. An original with recorded cases and no source, such as a binary, is
   decided as before. `attest` and `waive` read the source once they hold the lock, so one that
-  waited for it records the source as it is then (#1321, #1758, #PR_A by @Plastic-time).
+  waited for it records the source as it is then (#1321, #1758, #1768 by @Plastic-time).
 - `spec check`: an approved case that was edited since its approval but still passes counts as
   passing in "approved cases: N of M pass". Before, it counted in the total only, so the line named
   a failure that no `failing` line showed (#1671 by @XiaoBinGan).
