@@ -11,7 +11,7 @@
   generated, or under a repository that sits in a folder called `build` or `vendor` were counted
   as ignored before. The mixed-folder warning reads a `.gitignore` outside a git repository as
   language discovery does, so a file it names is not also named as a source of another language
-  (#1758, #PR_B by @Plastic-time).
+  (#1758, #1769 by @Plastic-time).
 - `bridge` on Ruby gives `bool` to a parameter or return typed the YARD way as `[true, false]` or
   `[TrueClass, FalseClass]`, as it does for `[Boolean]`, and `record` calls it with `true` and
   `false` only. Before, the parts mapped to `boolean | boolean`, the port took a
