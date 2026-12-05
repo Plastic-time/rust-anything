@@ -586,6 +586,35 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
     attest(&declared, &[Family::Env], "no env reads").unwrap();
     assert!(declared.join(ADR_FILE).is_file());
     assert!(family(&check(&declared).unwrap(), Family::Route).is_some());
+
+    // An original with no source but with a recorded case (a binary): its families can only be
+    // attested, and what its cases hold can be waived.
+    let binary = scratch("no-source-case");
+    cli_case(&binary, "c1", &["--version"]);
+    put(&binary, "rust/app-cases/c1.stdout", "v1\n...\n");
+    let s = check(&binary).unwrap();
+    let wildcard = s.blocking.wildcards[0].id.clone();
+    assert!(
+        wildcard.starts_with("wildcard:cli:c1#stdout@"),
+        "{wildcard}"
+    );
+    waive(&binary, &[wildcard], "any trailing line").unwrap();
+    attest(&binary, &[Family::Env], "a binary reads no variable").unwrap();
+    // A recorded request is a recorded case too.
+    let server = scratch("no-source-request");
+    put(
+        &server,
+        "rust/app-cases/http/h.toml",
+        "[request]\nmethod = \"GET\"\npath = \"/health\"\n\n[response]\nstatus = 200\n",
+    );
+    attest(&server, &[Family::Route], "one route, recorded").unwrap();
+
+    // A bad decisions file is still reported first, and nothing is locked.
+    let bad = scratch("no-source-bad-decisions");
+    put(&bad, DECISIONS_FILE, "nonsense = [\n");
+    let err = format!("{:#}", attest(&bad, &[Family::Env], "x").unwrap_err());
+    assert!(err.contains(&format!("invalid {DECISIONS_FILE}")), "{err}");
+    assert!(!bad.join("rust/.rust-anything").exists());
 }
 
 #[test]
