@@ -28,6 +28,12 @@
   is accepted when it matches the file and otherwise says to write it there, instead of being
   refused. An entry where no command or flag was detected is reported as a site on that family,
   never as a library (#1477, reported by @alfa-reza).
+- `go` and `profile`, given a workload they cannot run for Python or Go, suggest the command with
+  the subcommand that was run and the repository as it was given (`` `rust-anything go app --
+  python3 bench.py` ``), as their unsupported-language errors already name the subcommand. Before,
+  both said `rust-anything profile . -- ...`, which under `go` profiles the current folder and ports
+  nothing. A Node too old for `--cpu-prof` in `NODE_OPTIONS`, given a wrapper such as `npx`, also
+  says `go` cannot reach the node, not `profile` (#1309, #1521 by @Plastic-time).
 - C: `putc`, `fputc`, `dprintf`, `vprintf` and `vfprintf` count as printing, as `printf` does,
   so `bridge` keeps a function that calls one in C with the reason ``prints (`putc`)``. Before, a
   port that dropped the output passed `diff`. A member call such as `ops->putc(c)` is still not a
@@ -36,6 +42,11 @@
   `Environment.UserDomainName`, `Environment.GetCommandLineArgs` and `AppContext.BaseDirectory`
   count as reading the environment, as `Environment.CurrentDirectory` does, so `bridge` keeps a
   method that reads one in C# and `analyze` lists it under "State outside the arguments" (#1449).
+- `app front-door`, when it reads a folder as a library and finds no export, gives the full server
+  command, `` `rust-anything app record <repo> --http -- <command>` ``, and says that requests its
+  docs do not show go in `--inputs <requests.jsonl>` before `--`. Before, it said to add `--http
+  <requests.jsonl>`, but `--http` takes no value: the file was refused as an extra argument, or
+  taken for the repository (#1458, #1522 by @Plastic-time).
 - `docs/STATUS.md` and its Tamil copy no longer list a CLI front door under Python's `package`
   cell: `package` lays out npm packages only for the front door of a Node CLI (run as
   `node node_modules/<package>/<file>`) and refuses any other, such as `python3 tool.py`. The test
