@@ -474,6 +474,39 @@ fn map_footer_includes_passed_root_and_omits_commit_hint_on_stdout() {
 }
 
 #[test]
+fn map_write_refuses_a_folder_with_nothing_to_map() {
+    // A docs folder or a mistyped path used to get a `rust/PORT_MAP.md` holding only the
+    // "Nothing to map" line, and a `rust/` folder that looks like the start of a port.
+    let dir = std::env::temp_dir().join(format!("rust-anything-map-docs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("README.md"), "# docs only\n").unwrap();
+
+    let out = common::cli()
+        .args(["map", "--write"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let rust_dir = dir.join("rust").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "nothing to map under `{}`: {}; wrote no {}",
+            rust_anything::app::cli_path(&dir),
+            rust_anything::analyze::NO_SOURCE,
+            port_map::MAP_FILE
+        )),
+        "{stderr}"
+    );
+    assert!(
+        !rust_dir,
+        "map --write created rust/ in a folder with nothing to map"
+    );
+}
+
+#[test]
 fn map_check_fails_for_a_recording_whose_fingerprint_file_is_gone() {
     // Deleting recorded-from.json used to read as "recorded before fingerprints": `map --check`
     // said nothing changed, while the stale and edited-recording checks were off.

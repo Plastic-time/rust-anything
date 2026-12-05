@@ -14,6 +14,9 @@
   (#1663).
 - CLI: `-V --json` and `--json -V` now print the same version and schemas as `--version --json`
   (#1664).
+- `map --write` refuses a folder with nothing to map (no source of a supported language and
+  nothing else to list) and exits 2, instead of creating `rust/PORT_MAP.md` that holds only the
+  "Nothing to map" line (by @Plastic-time).
 - `--float-tolerance` compares a float with a whole value, which Python records as
   `{"$float": "1.0"}`, like any other float. Before, `1.0` against `0.9999999999999999` failed
   while `0.6000000000000001` against `0.6` passed (#1669).
