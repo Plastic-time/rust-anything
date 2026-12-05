@@ -477,19 +477,25 @@ pub(super) struct Listed {
 }
 
 /// What the repository `repo` holds for `verb` (attest, waive, check), refused when there is
-/// nothing to decide: no source to list and no recorded case, as in an empty folder
-/// or a mistyped path. Every family but `export` would then ask a person to sign for code that
-/// does not exist. An original with no source but with recorded cases (a binary) is not refused:
-/// its families can only be attested. The decisions are read first, as `World::load` does, and
-/// nothing is written.
+/// nothing to decide: no source to list and no recorded case, as in an empty folder or a mistyped
+/// path. Every family but `export` would then ask a person to sign for code that does not exist.
+/// An original with no source but with recorded cases (a binary) is not refused: its families can
+/// only be attested. Nor is a folder with a case that could not be read, stored fallbacks or
+/// bindings: the reads that follow report them. The decisions are read first, as `World::load`
+/// does, and nothing is written.
 pub(super) fn listed(repo: &Path, verb: &str) -> Result<Listed> {
     let root = crate::walk::resolve_root(repo)?;
     let decisions = decisions::read(&root)?;
     let ledger = super::ledger(&root, None)?;
     let sources = Sources::read(&root)?;
+    let decided_here = !sources.cli.is_empty()
+        || !sources.http.is_empty()
+        || !sources.refused.is_empty()
+        || [fallbacks::STORED_FILE, evidence::BINDINGS_FILE]
+            .iter()
+            .any(|file| root.join(file).symlink_metadata().is_ok());
     if let Some(refusal) = ledger.nothing_to(verb, repo)
-        && sources.cli.is_empty()
-        && sources.http.is_empty()
+        && !decided_here
     {
         anyhow::bail!("{refusal}, and no recorded case");
     }

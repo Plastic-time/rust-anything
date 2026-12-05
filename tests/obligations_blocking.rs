@@ -608,6 +608,25 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
         "[request]\nmethod = \"GET\"\npath = \"/health\"\n\n[response]\nstatus = 200\n",
     );
     attest(&server, &[Family::Route], "one route, recorded").unwrap();
+    // A case that could not be read is still a case: the standing lists it.
+    let unread = scratch("no-source-unread-case");
+    put(&unread, "README.md", "# docs only\n");
+    std::fs::create_dir_all(unread.join("rust/app-cases")).unwrap();
+    std::fs::write(unread.join("rust/app-cases/c1.toml"), [0xff, 0xfe, b'\n']).unwrap();
+    check(&unread).unwrap();
+    attest(&unread, &[Family::Env], "a binary reads no variable").unwrap();
+    // Stored fallbacks and bindings are reported as before, not as an empty folder.
+    let stored = scratch("no-source-fallbacks");
+    put(&stored, "rust/obligations-fallbacks.jsonl", "{}\n");
+    let err = format!("{:#}", check(&stored).unwrap_err());
+    assert!(err.contains("app front-door"), "{err}");
+    let bound = scratch("no-source-bindings");
+    put(&bound, "rust/obligations-bindings.toml", "nonsense = [\n");
+    let err = format!("{:#}", attest(&bound, &[Family::Env], "x").unwrap_err());
+    assert!(
+        err.contains("invalid rust/obligations-bindings.toml"),
+        "{err}"
+    );
 
     // A bad decisions file is still reported first, and nothing is locked.
     let bad = scratch("no-source-bad-decisions");
