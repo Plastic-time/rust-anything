@@ -92,8 +92,8 @@
   @Plastic-time).
 - `obligations attest`, `obligations waive` and `obligations --check` (and the MCP
   `obligations_check`) refuse a folder where `analyze` finds no source of a supported language,
-  nothing is listed and no case is recorded, such as an empty folder or a mistyped `--repo`, and
-  exit 2. Before, `attest` signed an ADR for code that does not exist and `--check` printed the
+  nothing is listed and nothing is recorded (no case, no stored fallback and no bindings file),
+  such as an empty folder or a mistyped `--repo`, and exit 2. Before, `attest` signed an ADR for code that does not exist and `--check` printed the
   command that attests every family; `waive` refused every id there, but created
   `rust/.rust-anything/obligations.lock`. Now nothing is written. An original with recorded cases
   and no source, such as a binary, is decided as before (#1321, #1758 by @Plastic-time).
