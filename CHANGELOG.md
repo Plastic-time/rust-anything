@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `docs/faq.md`, `docs/STATUS.md`, `docs/languages.md`, their Tamil copies and the skill's Swift
+  notes (`languages/swift.md`) no longer list `bench` among what Swift lacks: `bench` has timed
+  Swift crates since #1052. The Swift row of `docs/STATUS.md` names `bench` among what was tested in
+  `tests/swift.rs` (#1462, #1518 by @Plastic-time).
 - `app wire` and `app lift` say that a CLI unit is reached through whole commands: `app wire`
   refuses a `rust/app/src/main.rs` that never calls `units::dispatch` (a command answered in Rust
   before it would never reach the unit), its "name the commands" error and lift's "no unit is
@@ -14,6 +18,8 @@
   `"\udc00\U00010000"` and a replay that confuses the two fails. Other strings with lone
   surrogates keep `$utf16`, so existing recordings stay valid. A `record --inputs` line that fails
   to parse (a JSON escape of a lone surrogate) names both markers (#1477, reported by @alfa-reza).
+- CONTRIBUTING's test list names `tests/obligations_source.rs`, so
+  `contributing_lists_every_integration_test_suite` passes again (#1526 by @Plastic-time).
 - `obligations` reads `rust/obligations-source.toml` when the repository does not show the
   original: `lang` forces the language, `entry` names its executables (read even when ignored or
   without an extension, so the app counts as a CLI and its error paths count, but not its
