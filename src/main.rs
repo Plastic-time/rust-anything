@@ -2513,7 +2513,7 @@ fn run() -> Result<ExitCode> {
                     );
                 }
             }
-            let standing = rust_anything::obligations::standing::standing(&repo)?;
+            let standing = rust_anything::obligations::standing::check(&repo)?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&standing)?);
             } else {

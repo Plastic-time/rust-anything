@@ -1476,7 +1476,7 @@ fn is_clear(standing: &obligations::standing::Standing, lines: &[String]) -> boo
 /// `lift_blockers`. A standing that cannot be computed is an error, never a `clear`; an open
 /// registry is not an error.
 fn check_standing(repo: &Path, shown: &str) -> Result<Value> {
-    let (standing, closed_by_binding) = obligations::standing::standing_and_bound(repo)?;
+    let (standing, closed_by_binding) = obligations::standing::check_and_bound(repo)?;
     let lines = obligations::standing::lift_blockers(&standing, shown);
     let clear = is_clear(&standing, &lines);
     let mut out = serde_json::to_value(&standing)?;

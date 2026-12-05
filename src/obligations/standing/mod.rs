@@ -188,8 +188,20 @@ impl World {
     /// The language is never forced: `lift` does not force it either.
     pub(super) fn load(repo: &Path) -> Result<Self> {
         let root = crate::walk::resolve_root(repo)?;
-        let mut decisions = decisions::read(&root)?;
+        let decisions = decisions::read(&root)?;
         let ledger = super::ledger(&root, None)?;
+        Self::assemble(root, decisions, ledger)
+    }
+
+    /// Like `load`, with the registry `listed` gave. The decisions are read again: under the
+    /// lock of `waive` and `attest`, the ones read before it may be stale.
+    pub(super) fn load_listed(repo: &Path, ledger: Ledger) -> Result<Self> {
+        let root = crate::walk::resolve_root(repo)?;
+        let decisions = decisions::read(&root)?;
+        Self::assemble(root, decisions, ledger)
+    }
+
+    fn assemble(root: PathBuf, mut decisions: Decisions, ledger: Ledger) -> Result<Self> {
         decisions.resolve_class_aliases(&ledger);
         let evidence = evidence::evidence(&root, &ledger)?;
         let sources = Sources::read(&root)?;
@@ -448,16 +460,45 @@ pub(super) fn fnv16(bytes: &[u8]) -> String {
     fallbacks::entry::writer::fnv(bytes)
 }
 
+/// The registry of the repository `repo` for `verb` (attest, waive, check), refused when the
+/// folder has nothing to list: every family but `export` would ask a person to attest code that
+/// does not exist. The decisions are read first, as `World::load` does, and nothing is written.
+pub(super) fn listed(repo: &Path, verb: &str) -> Result<Ledger> {
+    let root = crate::walk::resolve_root(repo)?;
+    decisions::read(&root)?;
+    let ledger = super::ledger(&root, None)?;
+    if let Some(refusal) = ledger.nothing_to(verb, repo) {
+        anyhow::bail!("{refusal}");
+    }
+    Ok(ledger)
+}
+
 pub(crate) fn standing_and_bound(repo: &Path) -> Result<(Standing, Vec<String>)> {
-    let world = World::load(repo)?;
-    let bound = world
-        .evidence
-        .entries
-        .iter()
-        .filter(|e| e.state == crate::obligations::evidence::Link::Declared)
-        .map(|e| e.id.clone())
-        .collect();
-    Ok((world.standing(), bound))
+    Ok(World::load(repo)?.standing_and_bound())
+}
+
+/// `obligations --check` and the MCP `obligations_check`: the standing and the obligations bound
+/// by hand, refused in a folder with nothing to list.
+pub(crate) fn check_and_bound(repo: &Path) -> Result<(Standing, Vec<String>)> {
+    Ok(World::load_listed(repo, listed(repo, "check")?)?.standing_and_bound())
+}
+
+/// `obligations --check`: the standing, refused in a folder with nothing to list.
+pub fn check(repo: &Path) -> Result<Standing> {
+    Ok(check_and_bound(repo)?.0)
+}
+
+impl World {
+    fn standing_and_bound(&self) -> (Standing, Vec<String>) {
+        let bound = self
+            .evidence
+            .entries
+            .iter()
+            .filter(|e| e.state == crate::obligations::evidence::Link::Declared)
+            .map(|e| e.id.clone())
+            .collect();
+        (self.standing(), bound)
+    }
 }
 
 pub(crate) fn write_in_repo(root: &Path, rel: &str, text: &str) -> Result<()> {
