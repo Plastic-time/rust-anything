@@ -311,10 +311,10 @@ fn others_by_name(counts: HashMap<Lang, usize>, lang: Lang) -> Vec<(Lang, usize)
 }
 
 /// The languages `path`, a file under `root`, would be a source of: its extension is theirs, and
-/// their discovery skips no folder between `root` and it (a dependency tree, a virtual
-/// environment, build output), so counting it does not suggest a language that then finds
-/// nothing. Only folders inside `root` count: a project that happens to live under a folder called
-/// `docs` is not skipped by discovery, which starts at `root`.
+/// it is not under a folder their discovery skips (`Lang::skip_dirs`: a dependency tree, a
+/// virtual environment), so counting it does not suggest a language that then finds nothing. Only
+/// components inside `root` count: a project that happens to live under a folder called `docs` is
+/// not skipped by discovery, which starts at `root`.
 fn source_languages(root: &Path, path: &Path) -> Vec<Lang> {
     use clap::ValueEnum;
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
@@ -323,17 +323,15 @@ fn source_languages(root: &Path, path: &Path) -> Vec<Lang> {
     let Ok(rel) = path.strip_prefix(root) else {
         return Vec::new();
     };
-    let parts: Vec<String> = rel
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    let dirs: Vec<String> = (1..parts.len()).map(|n| parts[..n].join("/")).collect();
     Lang::value_variants()
         .iter()
         .copied()
         .filter(|l| {
             l.extensions().contains(&ext)
-                && !dirs.iter().any(|d| crate::lang::skips_dir(*l, root, d))
+                && !rel.components().any(|c| {
+                    l.skip_dirs()
+                        .contains(&c.as_os_str().to_string_lossy().as_ref())
+                })
         })
         .collect()
 }
@@ -1016,8 +1014,7 @@ fn build(
                 .collect();
             warnings.push(format!(
                 "no {} source file was analyzed, and {} under {} {} excluded by ignore rules \
-                 (.gitignore or .ignore files in this repository); to port them, lift the rule and \
-                 pass `--lang`",
+                 (.gitignore or .ignore files in this repository)",
                 lang.name(),
                 listed.join(", "),
                 root.display(),

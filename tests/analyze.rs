@@ -808,16 +808,6 @@ fn only_files_ignore_rules_exclude_count_as_ignored() {
     );
     assert!(ignored(&named), "{named:?}");
 
-    // A folder the language's discovery skips is no source of it, ignored or not.
-    let obj = warnings(
-        "obj",
-        &[
-            (".ignore", "obj/\n"),
-            ("obj/Debug/App.AssemblyInfo.cs", "class A {}\n"),
-        ],
-    );
-    assert!(!ignored(&obj), "{obj:?}");
-
     // A `.gitignore` outside a git repository is read as discovery reads it: the file is ignored,
     // and not also a source of another language.
     let gitignore = warnings("gitignore", &[(".gitignore", "tool.py\n"), ("tool.py", py)]);
