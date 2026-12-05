@@ -732,7 +732,8 @@ enum ObligationsCmd {
     /// nothing) an item that is not blocking, that is already waived, or that names a file that
     /// could not be opened, and a reason that is empty or on several lines. A folder with no
     /// source of a supported language, nothing listed and nothing recorded (no case, no stored
-    /// fallback and no bindings file) is refused the same way.
+    /// fallback and no bindings file) is refused the same way, though where
+    /// rust/.rust-anything/ is already there that refusal leaves its empty lock file.
     Waive {
         /// Obligation ids (`export:src/a.ts#f`) or patterns with `*` (`export:src/*`).
         #[arg(required = true)]
@@ -749,7 +750,8 @@ enum ObligationsCmd {
     /// ledger of that family changes. It refuses a family that is complete, one already attested
     /// with the current ledger, and an empty reason; and, without writing anything, a folder with
     /// no source of a supported language, nothing listed and nothing recorded (no case, no
-    /// stored fallback and no bindings file).
+    /// stored fallback and no bindings file). Where rust/.rust-anything/ is already there, that
+    /// refusal leaves its empty lock file.
     Attest {
         /// Families: export, command, flag, route, env or error-path.
         #[arg(required = true)]
