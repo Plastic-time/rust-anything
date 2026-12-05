@@ -253,16 +253,17 @@ pub struct Ledger {
     pub unresolved: Vec<Unresolved>,
     #[serde(skip)]
     class_aliases: BTreeMap<String, String>,
-    /// `analyze`'s warning that the folder has no source of a supported language.
+    /// `analyze` warned that the folder has no source of a supported language. Not serialized,
+    /// so a ledger read back from JSON has it `false`.
     #[serde(skip)]
-    no_source: Option<String>,
+    no_source: bool,
 }
 
 impl Ledger {
     /// The folder has no source of a supported language and nothing is listed: `analyze` said
     /// so (it does not when the language is given) and no obligation or open site was found.
     fn nothing_to_list(&self) -> bool {
-        self.no_source.is_some() && self.obligations.is_empty() && self.unresolved.is_empty()
+        self.no_source && self.obligations.is_empty() && self.unresolved.is_empty()
     }
 
     fn canonical_id<'a>(&'a self, id: &'a str) -> &'a str {
@@ -381,7 +382,7 @@ fn build(root: &Path, lang: Option<Lang>, injected: Option<Detector>) -> Result<
         Ok::<_, anyhow::Error>((report, app))
     })?;
     let lang = report.language;
-    let no_source = report.no_source_warning().map(str::to_string);
+    let no_source = report.no_source_warning().is_some();
     let units: HashMap<&str, &str> = report
         .units
         .iter()
@@ -1336,7 +1337,7 @@ fn assemble(inventory: Inventory, context: &App) -> Ledger {
         obligations,
         unresolved,
         class_aliases: inventory.class_aliases,
-        no_source: None,
+        no_source: false,
     }
 }
 
@@ -1624,8 +1625,13 @@ fn surface_family(family: Family, e: &Evidence) -> (Completeness, Option<String>
 /// of a port.
 pub fn write(root: &Path, ledger: &Ledger) -> Result<std::path::PathBuf> {
     if ledger.nothing_to_list() {
+        let kept = if root.join(LEDGER_FILE).exists() {
+            format!("; left the existing {LEDGER_FILE} as it was")
+        } else {
+            String::new()
+        };
         anyhow::bail!(
-            "nothing to list under `{}`: {}; nothing was written",
+            "nothing to list under `{}`: {}; nothing was written{kept}",
             crate::app::cli_path(root),
             crate::analyze::NO_SOURCE
         );

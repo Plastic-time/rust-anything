@@ -413,7 +413,12 @@ fn write_refuses_a_folder_with_nothing_to_list() {
     // A ledger written before stays as it was.
     std::fs::create_dir_all(docs.join("rust")).unwrap();
     std::fs::write(docs.join(obligations::LEDGER_FILE), "old\n").unwrap();
-    assert_eq!(run(&docs, &["--write"]).0, Some(2));
+    let (code, stderr) = run(&docs, &["--write"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains("nothing was written; left the existing rust/OBLIGATIONS.json as it was"),
+        "{stderr}"
+    );
     assert_eq!(
         std::fs::read_to_string(docs.join(obligations::LEDGER_FILE)).unwrap(),
         "old\n"
@@ -422,9 +427,20 @@ fn write_refuses_a_folder_with_nothing_to_list() {
     assert_eq!(run(&docs, &[]).0, Some(0));
     let (code, stderr) = run(&docs, &["--write", "--lang", "python"]);
     assert_eq!(code, Some(0), "{stderr}");
+    assert_ne!(
+        std::fs::read_to_string(docs.join(obligations::LEDGER_FILE)).unwrap(),
+        "old\n"
+    );
 
-    // No source either, but something is listed: a command declared by hand (an obligation) and
-    // an entry with no extension (sites left open). Both are written.
+    // No source either, but the language is declared, or something is listed: a command declared
+    // by hand (an obligation) or an entry with no extension (sites left open). All are written.
+    let lang = folder(
+        "lang",
+        &[
+            ("README.md", "# docs\n"),
+            ("rust/obligations-source.toml", "lang = \"python\"\n"),
+        ],
+    );
     let declared = folder(
         "declared",
         &[
@@ -439,7 +455,7 @@ fn write_refuses_a_folder_with_nothing_to_list() {
             ("rust/obligations-source.toml", "entry = [\"bin/tool\"]\n"),
         ],
     );
-    for dir in [&declared, &entry] {
+    for dir in [&lang, &declared, &entry] {
         let (code, stderr) = run(dir, &["--write"]);
         assert_eq!(code, Some(0), "{}: {stderr}", dir.display());
         assert!(
