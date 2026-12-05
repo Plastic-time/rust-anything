@@ -253,9 +253,18 @@ pub struct Ledger {
     pub unresolved: Vec<Unresolved>,
     #[serde(skip)]
     class_aliases: BTreeMap<String, String>,
+    /// `analyze`'s warning that the folder has no source of a supported language.
+    #[serde(skip)]
+    no_source: Option<String>,
 }
 
 impl Ledger {
+    /// The folder has no source of a supported language and nothing is listed: `analyze` said
+    /// so (it does not when the language is given) and no obligation or open site was found.
+    fn nothing_to_list(&self) -> bool {
+        self.no_source.is_some() && self.obligations.is_empty() && self.unresolved.is_empty()
+    }
+
     fn canonical_id<'a>(&'a self, id: &'a str) -> &'a str {
         self.class_aliases.get(id).map_or(id, String::as_str)
     }
@@ -372,6 +381,7 @@ fn build(root: &Path, lang: Option<Lang>, injected: Option<Detector>) -> Result<
         Ok::<_, anyhow::Error>((report, app))
     })?;
     let lang = report.language;
+    let no_source = report.no_source_warning().map(str::to_string);
     let units: HashMap<&str, &str> = report
         .units
         .iter()
@@ -560,7 +570,9 @@ fn build(root: &Path, lang: Option<Lang>, injected: Option<Detector>) -> Result<
         has_cli,
         has_server,
     };
-    Ok(assemble(inventory, &context))
+    let mut ledger = assemble(inventory, &context);
+    ledger.no_source = no_source;
+    Ok(ledger)
 }
 
 /// The name of the reader that walked the files for the surface families.
@@ -1324,6 +1336,7 @@ fn assemble(inventory: Inventory, context: &App) -> Ledger {
         obligations,
         unresolved,
         class_aliases: inventory.class_aliases,
+        no_source: None,
     }
 }
 
@@ -1606,8 +1619,17 @@ fn surface_family(family: Family, e: &Evidence) -> (Completeness, Option<String>
 }
 
 /// Writes the registry to `rust/OBLIGATIONS.json` of the repository `root` (indented JSON, final
-/// newline) and returns the path written.
+/// newline) and returns the path written. A folder with nothing to list is refused before
+/// anything is written: a `rust/` folder in a docs folder or a mistyped path looks like the start
+/// of a port.
 pub fn write(root: &Path, ledger: &Ledger) -> Result<std::path::PathBuf> {
+    if ledger.nothing_to_list() {
+        anyhow::bail!(
+            "nothing to list under `{}`: {}; nothing was written",
+            crate::app::cli_path(root),
+            crate::analyze::NO_SOURCE
+        );
+    }
     let root = root
         .canonical()
         .with_context(|| format!("finding {}", root.display()))?;
