@@ -797,6 +797,17 @@ fn only_files_ignore_rules_exclude_count_as_ignored() {
     );
     assert!(!ignored(&above), "{above:?}");
 
+    // A repository whose own folder is named like build output is walked all the same.
+    let named = warnings(
+        "named/build",
+        &[
+            ("package.json", r#"{"name":"x"}"#),
+            (".ignore", "a.ts\n"),
+            ("a.ts", "export const a = 1;\n"),
+        ],
+    );
+    assert!(ignored(&named), "{named:?}");
+
     // A folder the language's discovery skips is no source of it, ignored or not.
     let obj = warnings(
         "obj",

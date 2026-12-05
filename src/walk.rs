@@ -196,8 +196,8 @@ pub fn ignored_counts<K: Eq + Hash>(
     keys: impl Fn(&Path) -> Vec<K>,
 ) -> HashMap<K, usize> {
     const NEVER: [&str; 6] = ["node_modules", "target", "vendor", ".git", "dist", "build"];
-    let never =
-        |e: &DirEntry| e.depth() > 0 && NEVER.contains(&e.file_name().to_string_lossy().as_ref());
+    // The walks never filter `root` itself, so a repository in a folder called `build` is walked.
+    let never = |e: &DirEntry| NEVER.contains(&e.file_name().to_string_lossy().as_ref());
     let count = |walk: &WalkBuilder| {
         let mut counts: HashMap<K, usize> = HashMap::new();
         for entry in walk.build().flatten() {
