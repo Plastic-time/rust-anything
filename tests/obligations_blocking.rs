@@ -587,6 +587,14 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
     assert!(declared.join(ADR_FILE).is_file());
     assert!(family(&check(&declared).unwrap(), Family::Route).is_some());
 
+    // Source that ignore rules exclude, in a language other than the detected one: `analyze`
+    // says it is ignored, not missing, so the folder is not refused.
+    let ignored = scratch("no-source-ignored");
+    put(&ignored, ".ignore", "tool.py\n");
+    put(&ignored, "tool.py", "def tool():\n    return 1\n");
+    attest(&ignored, &[Family::Env], "no env reads").unwrap();
+    assert!(ignored.join(ADR_FILE).is_file());
+
     // An original with no source but with a recorded case (a binary): its families can only be
     // attested, and what its cases hold can be waived.
     let binary = scratch("no-source-case");
