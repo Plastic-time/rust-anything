@@ -63,7 +63,11 @@ pub fn rust_literal(default: &str) -> Option<String> {
         return Some(digits);
     }
     if (digits.contains('.') || digits.contains('e')) && digits.parse::<f64>().is_ok() {
-        return Some(if digits.contains('.') {
+        return Some(if digits.starts_with('.') {
+            format!("0{digits}")
+        } else if let Some(fraction) = digits.strip_prefix("-.") {
+            format!("-0.{fraction}")
+        } else if digits.contains('.') {
             digits
         } else {
             format!("{digits}_f64")
@@ -471,7 +475,7 @@ def make(rebuild):
     let text = text.to_string();
     match kind {
         "TypeError" => e::PyTypeError::new_err(text),
-        "KeyError" => e::PyKeyError::new_err(text),
+        "KeyError" => key_error(text),
         "IndexError" => e::PyIndexError::new_err(text),
         "OverflowError" => e::PyOverflowError::new_err(text),
         "ZeroDivisionError" => e::PyZeroDivisionError::new_err(text),
@@ -483,6 +487,24 @@ def make(rebuild):
         "UnicodeError" => e::PyUnicodeError::new_err(text),
         "ValueError" => e::PyValueError::new_err(text),
         _ => named_error(kind, &text).unwrap_or_else(|| e::PyValueError::new_err(message)),
+    }
+}
+
+fn key_error(text: String) -> PyErr {
+    if text.is_empty() {
+        return pyo3::exceptions::PyKeyError::new_err(());
+    }
+    let key = Python::attach(|py| {
+        let key = py
+            .import("ast")
+            .ok()?
+            .call_method1("literal_eval", (&text,))
+            .ok()?;
+        (key.repr().ok()?.extract::<String>().ok()? == text).then(|| key.unbind())
+    });
+    match key {
+        Some(key) => pyo3::exceptions::PyKeyError::new_err((key,)),
+        None => pyo3::exceptions::PyKeyError::new_err(text),
     }
 }
 
@@ -2086,6 +2108,8 @@ mod tests {
         assert_eq!(rust_literal("8").as_deref(), Some("8"));
         assert_eq!(rust_literal("1_000").as_deref(), Some("1000"));
         assert_eq!(rust_literal("0.5").as_deref(), Some("0.5"));
+        assert_eq!(rust_literal(".5").as_deref(), Some("0.5"));
+        assert_eq!(rust_literal("-.5").as_deref(), Some("-0.5"));
         assert_eq!(rust_literal("True").as_deref(), Some("true"));
         assert_eq!(rust_literal("None"), None);
         assert_eq!(rust_literal("[]"), None);
