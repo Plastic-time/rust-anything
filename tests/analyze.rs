@@ -1858,6 +1858,148 @@ fn the_mixed_folder_warning_counts_only_files_that_languages_discovery_finds() {
 }
 
 #[test]
+fn ignored_source_counts_only_files_that_languages_discovery_finds() {
+    let py = "def tool():\n    return 1\n";
+    let go = "package main\n\nfunc main() {}\n";
+    let warnings = |name: &str, files: &[(&str, &str)]| {
+        let root = scratch(name, files);
+        let report = analyze(&root).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        (report.no_source_warning().is_some(), report.warnings)
+    };
+    let excluded = |w: &[String]| w.iter().any(|w| w.contains("excluded by ignore rules"));
+
+    // The only source is an ignored file of another language than the detected one: it is named,
+    // once, and the folder is not one without source.
+    let (none, one) = warnings("ignored-py", &[(".ignore", "tool.py\n"), ("tool.py", py)]);
+    assert!(!none, "{one:?}");
+    assert_eq!(one.len(), 1, "{one:?}");
+    assert!(
+        one[0].starts_with(
+            "no TypeScript/JavaScript source file was analyzed, and 1 file of Python under "
+        ) && one[0].ends_with(
+            " is excluded by ignore rules (.gitignore or .ignore files in this repository)"
+        ),
+        "{}",
+        one[0]
+    );
+    let (_, two) = warnings(
+        "ignored-two",
+        &[
+            (".ignore", "tool.py\nmain.go\n"),
+            ("tool.py", py),
+            ("main.go", go),
+        ],
+    );
+    assert_eq!(two.len(), 1, "{two:?}");
+    assert!(
+        two[0].contains("1 file of Go, 1 file of Python under")
+            && two[0].contains(" are excluded by ignore rules"),
+        "{}",
+        two[0]
+    );
+
+    // A folder the language's own discovery skips holds no ignored source, nor do dependencies,
+    // build output and what rust-anything writes.
+    for (name, files) in [
+        (
+            "ignored-venv",
+            &[(".ignore", "venv/\n"), ("venv/lib/site.py", py)][..],
+        ),
+        (
+            "ignored-obj",
+            &[
+                (".ignore", "obj/\n"),
+                ("obj/Debug/App.AssemblyInfo.cs", "class App {}\n"),
+            ][..],
+        ),
+        (
+            "ignored-go-skip",
+            &[(".ignore", "_tools/\n"), ("_tools/gen.go", go)][..],
+        ),
+        (
+            "ignored-dist",
+            &[
+                (".ignore", "dist/\n"),
+                ("dist/x.js", "module.exports = 1;\n"),
+            ][..],
+        ),
+        (
+            "ignored-deps",
+            &[
+                (".ignore", "node_modules/\n"),
+                ("node_modules/x/index.js", "module.exports = 1;\n"),
+            ][..],
+        ),
+        (
+            "ignored-port",
+            &[
+                ("README.md", "# docs\n"),
+                ("rust/app-cases/rust-anything.json", "{}"),
+                ("rust/app-cases/c1/files/input.py", py),
+            ][..],
+        ),
+    ] {
+        let (none, w) = warnings(name, files);
+        assert!(none && !excluded(&w), "{name}: {w:?}");
+    }
+
+    // An ignored file of a language that has source here too is not named as ignored: the
+    // mixed-folder warning names that language.
+    let (_, kept) = warnings(
+        "ignored-kept",
+        &[
+            ("package.json", r#"{"name":"x"}"#),
+            (".ignore", "other.py\n"),
+            ("tool.py", py),
+            ("other.py", py),
+        ],
+    );
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(
+        kept[0].contains("1 file of Python under") && !excluded(&kept),
+        "{kept:?}"
+    );
+
+    // Ignored files of the analysed language come first: the others are not named as well.
+    let (_, both) = warnings(
+        "ignored-both",
+        &[
+            ("package.json", r#"{"name":"x"}"#),
+            (".ignore", "a.ts\ntool.py\n"),
+            ("a.ts", "export const a = 1;\n"),
+            ("tool.py", py),
+        ],
+    );
+    assert_eq!(both.len(), 1, "{both:?}");
+    assert!(
+        both[0].contains("1 TypeScript/JavaScript file under"),
+        "{}",
+        both[0]
+    );
+
+    // A repository whose own folder is named like build output is walked all the same.
+    let (_, named) = warnings(
+        "ignored-named/build",
+        &[(".ignore", "tool.py\n"), ("tool.py", py)],
+    );
+    assert!(excluded(&named), "{named:?}");
+
+    // Ignored source next to its own ignored bytecode, with a `.gitignore` outside git: the source
+    // is named, and the folder is not also called a compiled app.
+    let (_, bytecode) = warnings(
+        "ignored-bytecode",
+        &[
+            (".gitignore", "tool.py\n__pycache__/\n"),
+            ("tool.py", py),
+            ("__pycache__/tool.cpython-312.pyc", "\0"),
+        ],
+    );
+    assert_eq!(bytecode.len(), 1, "{bytecode:?}");
+    assert!(excluded(&bytecode), "{bytecode:?}");
+}
+
+#[test]
 fn a_whole_app_with_nothing_in_it_says_so_in_one_sentence() {
     let run = |dir: &str| {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_rust-anything"))
