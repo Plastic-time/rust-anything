@@ -12,7 +12,7 @@
   Go `_tools/` holds none. This also applies to the analyzed language. C's discovery skips
   `CMakeFiles/`, whose compiler probe `CMakeCCompilerId.c` counted as C source. A folder with
   ignored source of another language no longer gets the warning for a compiled app as well
-  (#1758, #1769 by @Plastic-time).
+  (#1758, #1874 by @Plastic-time).
 
 ## 5.2.0 (2026-12-06)
 
