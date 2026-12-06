@@ -303,6 +303,15 @@ fn other_language_sources(root: &Path, lang: Lang) -> Vec<(Lang, usize)> {
     others_by_name(counts, lang)
 }
 
+/// "1 file of Go, 2 files of Python": counts of files by language, as the warnings name them.
+fn files_of(counts: &[(Lang, usize)]) -> String {
+    counts
+        .iter()
+        .map(|(lang, n)| format!("{} of {}", crate::report::count(*n, "file"), lang.name()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// `counts` without `lang`, in the order of the languages' names.
 fn others_by_name(counts: HashMap<Lang, usize>, lang: Lang) -> Vec<(Lang, usize)> {
     let mut others: Vec<(Lang, usize)> = counts.into_iter().filter(|(l, _)| *l != lang).collect();
@@ -987,7 +996,7 @@ fn build(
                 })
             })
             .count();
-        if hidden == 0 && compiled > 0 {
+        if hidden == 0 && hidden_others.is_empty() && compiled > 0 {
             warnings.push(format!(
                 "no source files were found, only {}. {}",
                 crate::report::count(compiled, "compiled or packaged file"),
@@ -1006,17 +1015,11 @@ fn build(
         }
         if !hidden_others.is_empty() {
             let total: usize = hidden_others.iter().map(|(_, n)| n).sum();
-            let listed: Vec<String> = hidden_others
-                .iter()
-                .map(|(other, n)| {
-                    format!("{} of {}", crate::report::count(*n, "file"), other.name())
-                })
-                .collect();
             warnings.push(format!(
                 "no {} source file was analyzed, and {} under {} {} excluded by ignore rules \
                  (.gitignore or .ignore files in this repository)",
                 lang.name(),
-                listed.join(", "),
+                files_of(&hidden_others),
                 root.display(),
                 if total == 1 { "is" } else { "are" },
             ));
@@ -1025,17 +1028,11 @@ fn build(
         // are not sources here. Saying so beats "No unit to port was found" with no reason.
         let others = other_language_sources(root, lang);
         if !others.is_empty() {
-            let listed: Vec<String> = others
-                .iter()
-                .map(|(other, n)| {
-                    format!("{} of {}", crate::report::count(*n, "file"), other.name())
-                })
-                .collect();
             warnings.push(format!(
                 "no {} source file was analyzed, but {} under {}: one repository is analyzed as one \
                  language, and passing `--lang` picks another",
                 lang.name(),
-                listed.join(", "),
+                files_of(&others),
                 root.display()
             ));
         }

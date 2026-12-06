@@ -826,6 +826,46 @@ fn only_files_ignore_rules_exclude_count_as_ignored() {
     assert_eq!(gitignore.len(), 1, "{gitignore:?}");
     assert!(ignored(&gitignore), "{gitignore:?}");
 
+    // Dependencies and build output are not source even when ignored, and one of them that is
+    // not ignored does not stand in for a file that is.
+    let deps = warnings(
+        "deps",
+        &[
+            (".ignore", "node_modules/\n"),
+            ("node_modules/x/index.js", "module.exports = 1;\n"),
+        ],
+    );
+    assert!(!ignored(&deps), "{deps:?}");
+    let go = "package main\n\nfunc main() {}\n";
+    let vendor = warnings(
+        "vendor",
+        &[
+            ("package.json", r#"{"name":"x"}"#),
+            (".ignore", "main.go\n"),
+            ("main.go", go),
+            ("vendor/lib/lib.go", go),
+        ],
+    );
+    assert!(
+        vendor
+            .iter()
+            .any(|w| w.contains("1 file of Go under") && w.contains("excluded by ignore rules")),
+        "{vendor:?}"
+    );
+
+    // Ignored source next to its own bytecode: the source is named, and the folder is not called
+    // a compiled app as well.
+    let bytecode = warnings(
+        "bytecode",
+        &[
+            (".gitignore", "tool.py\n__pycache__/\n"),
+            ("tool.py", py),
+            ("__pycache__/tool.cpython-312.pyc", "\0"),
+        ],
+    );
+    assert_eq!(bytecode.len(), 1, "{bytecode:?}");
+    assert!(ignored(&bytecode), "{bytecode:?}");
+
     // Ignored files of the analysed language come first: the others are not named as well.
     let both = warnings(
         "both",

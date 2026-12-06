@@ -90,7 +90,7 @@ paths in what you commit. CI runs it on every file.
   - `tests/report.rs`: what the plan says about units you cannot start with.
   - `tests/card.rs`: `report` (`card::report`) end to end on a built N-API crate.
   - `tests/port_map.rs`: the port map, upstream changes, unreadable manifests and `--write` in a
-    folder with nothing to map.
+    folder with nothing to map, and in one whose only source is ignored.
   - `tests/overloads.rs`: Java, C# and Kotlin overloads kept in the original while the rest is
     bridged.
   - `tests/error_resolution.rs`: C# and PHP exception class resolution (qualified, nested,
