@@ -1883,6 +1883,16 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
         "{}",
         one[0]
     );
+    let (_, plural) = warnings(
+        "ignored-plural",
+        &[(".ignore", "a.py\nb.py\n"), ("a.py", py), ("b.py", py)],
+    );
+    assert_eq!(plural.len(), 1, "{plural:?}");
+    assert!(
+        plural[0].contains("2 files of Python under ") && plural[0].contains(" are excluded"),
+        "{}",
+        plural[0]
+    );
     let (_, two) = warnings(
         "ignored-two",
         &[
@@ -1934,6 +1944,19 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
                 (
                     "node_modules/x/src/binding.c",
                     "int binding(void) { return 1; }\n",
+                ),
+            ][..],
+        ),
+        // A C++ project's ignored build folder holds CMake's C compiler probe.
+        (
+            "ignored-cmake",
+            &[
+                ("CMakeLists.txt", "project(app CXX)\n"),
+                ("src/main.cpp", "int main() { return 0; }\n"),
+                (".gitignore", "cmake-build-debug/\n"),
+                (
+                    "cmake-build-debug/CMakeFiles/3.28.1/CompilerIdC/CMakeCCompilerId.c",
+                    "int main(void) { return 0; }\n",
                 ),
             ][..],
         ),
@@ -1990,6 +2013,49 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
         &[(".ignore", "tool.py\n"), ("tool.py", py)],
     );
     assert!(excluded(&named), "{named:?}");
+
+    // Rules from git's excludes and from an enclosing repository count as ignore rules too.
+    let (_, exclude) = warnings(
+        "ignored-exclude",
+        &[
+            (".git/HEAD", "ref: refs/heads/main\n"),
+            (".git/info/exclude", "tool.py\n"),
+            ("tool.py", py),
+        ],
+    );
+    assert!(excluded(&exclude), "{exclude:?}");
+    let outer = scratch(
+        "ignored-outer",
+        &[
+            (".git/HEAD", "ref: refs/heads/main\n"),
+            (".gitignore", "sub/tool.py\n"),
+            ("sub/tool.py", py),
+        ],
+    );
+    let inner = analyze(&outer.join("sub")).unwrap().warnings;
+    std::fs::remove_dir_all(&outer).unwrap();
+    assert!(excluded(&inner), "{inner:?}");
+
+    // A language passed by hand that finds nothing is refused with its own reasons, not with
+    // ignored source of another language.
+    let mixed = scratch(
+        "ignored-lang",
+        &[
+            ("package.json", r#"{"name":"x"}"#),
+            ("a.ts", "export const a = 1;\n"),
+            (".ignore", "tool.py\n"),
+            ("tool.py", py),
+        ],
+    );
+    let refused = rust_anything::analyze::analyze_lang(&mixed, rust_anything::lang::Lang::Go)
+        .err()
+        .map(|e| format!("{e:#}"));
+    std::fs::remove_dir_all(&mixed).unwrap();
+    let refused = refused.expect("Go finds no source here");
+    assert!(
+        refused.contains("pass --lang ts") && !refused.contains("excluded by ignore rules"),
+        "{refused}"
+    );
 
     // Ignored source next to its own ignored bytecode, with a `.gitignore` outside git: the source
     // is named, and the folder is not also called a compiled app.

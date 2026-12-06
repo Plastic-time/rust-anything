@@ -467,12 +467,14 @@ pub fn analyze_opts(root: &Path, requested_lang: Option<Lang>) -> Result<Report>
         && detected != lang
     {
         // The mixed-folder warning says this again, and its advice ("passing `--lang` picks
-        // another") is what the user just did (issue #1206).
+        // another") is what the user just did (issue #1206). Ignored source of other languages
+        // does not say why this language found nothing.
         let mixed = format!("no {} source file was analyzed, but ", lang.name());
+        let ignored_others = format!("no {} source file was analyzed, and ", lang.name());
         let reasons: String = report
             .warnings
             .iter()
-            .filter(|w| !w.starts_with(&mixed))
+            .filter(|w| !w.starts_with(&mixed) && !w.starts_with(&ignored_others))
             .map(|w| {
                 let mut chars = w.chars();
                 match chars.next() {

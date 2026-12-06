@@ -209,7 +209,9 @@ pub fn builder(root: &Path) -> WalkBuilder {
 }
 
 /// Files with one of `extensions` under `root` that ignore rules exclude, outside folders that
-/// never hold source (dependencies, build output, version control).
+/// never hold source (dependencies, build output, version control). `analyze` counts ignored
+/// source with each language's own discovery inside `without_ignore_rules` instead, so a folder
+/// that discovery skips holds none; this count goes by extension only.
 pub fn ignored_files(root: &Path, extensions: &[&str]) -> usize {
     let has_ext = |p: &Path| {
         p.extension()
