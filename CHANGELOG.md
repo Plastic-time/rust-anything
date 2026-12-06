@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `analyze` names source of another language that ignore rules exclude, such as an ignored
+  `tool.py` in a folder analyzed as TypeScript: "no TypeScript/JavaScript source file was
+  analyzed, and 1 file of Python under . is excluded by ignore rules (...)". Before, it said the
+  folder had no source of a supported language, and `obligations attest`, `waive`, `--check` and
+  `--write` and `map --write` refused it; now they decide or write as for any folder with source.
+  Ignored source is what a language's own discovery finds once ignore rules are off, still
+  skipping dependencies and build output, so an ignored `venv/`, C# `obj/` or Go `_tools/` holds
+  none. This also applies to the analyzed language. Next to the ignored source, its own ignored
+  bytecode no longer gets the warning for a compiled app (#1769 by @Plastic-time).
+
 ## 5.2.0 (2026-12-06)
 
 - `app replay` and `app drift` on a folder that was never recorded name it and the command a

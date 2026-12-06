@@ -211,7 +211,6 @@ pub fn builder(root: &Path) -> WalkBuilder {
 /// Files with one of `extensions` under `root` that ignore rules exclude, outside folders that
 /// never hold source (dependencies, build output, version control).
 pub fn ignored_files(root: &Path, extensions: &[&str]) -> usize {
-    const SKIP: [&str; 6] = NEVER;
     let has_ext = |p: &Path| {
         p.extension()
             .and_then(|e| e.to_str())
@@ -220,7 +219,7 @@ pub fn ignored_files(root: &Path, extensions: &[&str]) -> usize {
     let all = WalkBuilder::new(root)
         .standard_filters(false)
         .hidden(true)
-        .filter_entry(|e| !SKIP.contains(&e.file_name().to_string_lossy().as_ref()))
+        .filter_entry(|e| !NEVER.contains(&e.file_name().to_string_lossy().as_ref()))
         .build()
         .flatten()
         .filter(|e| e.file_type().is_some_and(|t| t.is_file()) && has_ext(e.path()))
@@ -234,7 +233,7 @@ pub fn ignored_files(root: &Path, extensions: &[&str]) -> usize {
         .filter(|e| {
             !e.path()
                 .components()
-                .any(|c| SKIP.contains(&c.as_os_str().to_string_lossy().as_ref()))
+                .any(|c| NEVER.contains(&c.as_os_str().to_string_lossy().as_ref()))
         })
         .count();
     all.saturating_sub(kept)
