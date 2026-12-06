@@ -166,11 +166,18 @@ fn app_spec_map_and_obligations_name_a_missing_folder_once() {
 
 #[test]
 fn app_wire_and_lift_name_a_folder_with_no_front_door_once() {
-    // The folder is there, `app front-door` has not run: say so with the folder in the command,
-    // no operating system error, and not the `not_found` code a missing folder gets.
+    // The folder is there with a recording, `app front-door` has not run: say so with the folder
+    // in the command, no operating system error, and not the `not_found` code a missing folder
+    // gets. Without the recording, `app lift` names `app record` instead (#1767).
     let dir = missing("no-front-door");
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let cases = rust_anything::app::cases_dir(&dir);
+    std::fs::create_dir_all(&cases).unwrap();
+    std::fs::write(
+        cases.join(rust_anything::app::CONFIG_FILE),
+        serde_json::to_vec(&rust_anything::app::Config::new("tool")).unwrap(),
+    )
+    .unwrap();
     let path = dir.display().to_string();
     // The commands canonicalize the folder (macOS's temp folder sits behind a symlink).
     let real = rust_anything::walk::Canonical::canonical(dir.as_path()).unwrap();
