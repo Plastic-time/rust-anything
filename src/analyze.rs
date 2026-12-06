@@ -332,16 +332,16 @@ fn discovered(lang: Lang, root: &Path) -> usize {
 }
 
 /// The source files ignore rules keep out of each language's own discovery under `root`, for the
-/// languages `wanted` keeps, in the order of their names: what the discovery finds with those rules
-/// off and not with them on. So a folder that discovery skips anyway (a virtual environment, C#
-/// build output, a Go folder starting with `_`) holds no ignored source.
-fn ignored_sources(root: &Path, wanted: impl Fn(Lang) -> bool) -> Vec<(Lang, usize)> {
+/// languages with no source found there (`found` says which have some), in the order of their
+/// names. For those, all their discovery finds with the rules off is what the rules exclude. So a
+/// folder that discovery skips anyway (a virtual environment, C# build output, a Go folder starting
+/// with `_`) holds no ignored source.
+fn ignored_sources(root: &Path, found: impl Fn(Lang) -> bool) -> Vec<(Lang, usize)> {
     crate::walk::without_ignore_rules(|| present_languages(root))
         .into_iter()
-        .filter(|lang| wanted(*lang))
+        .filter(|lang| !found(*lang))
         .filter_map(|lang| {
-            let all = crate::walk::without_ignore_rules(|| discovered(lang, root));
-            let n = all.saturating_sub(discovered(lang, root));
+            let n = crate::walk::without_ignore_rules(|| discovered(lang, root));
             (n > 0).then_some((lang, n))
         })
         .collect()
@@ -998,7 +998,7 @@ fn build(
         let others = other_language_sources(root, lang);
         // Source that ignore rules exclude, of `lang` and of the languages with no source found:
         // a folder whose only source is ignored is not a folder without source.
-        let ignored = ignored_sources(root, |l| !others.iter().any(|(o, _)| *o == l));
+        let ignored = ignored_sources(root, |l| others.iter().any(|(o, _)| *o == l));
         let hidden = ignored
             .iter()
             .find(|(l, _)| *l == lang)

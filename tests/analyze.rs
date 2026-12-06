@@ -1924,11 +1924,17 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
                 ("dist/x.js", "module.exports = 1;\n"),
             ][..],
         ),
+        // C's discovery leaves `node_modules` to ignore rules: a native addon's source there is a
+        // dependency all the same.
         (
             "ignored-deps",
             &[
                 (".ignore", "node_modules/\n"),
                 ("node_modules/x/index.js", "module.exports = 1;\n"),
+                (
+                    "node_modules/x/src/binding.c",
+                    "int binding(void) { return 1; }\n",
+                ),
             ][..],
         ),
         (
