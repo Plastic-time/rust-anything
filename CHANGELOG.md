@@ -13,6 +13,14 @@
   `CMakeFiles/`, whose compiler probe `CMakeCCompilerId.c` counted as C source. A folder with
   ignored source of another language no longer gets the warning for a compiled app as well
   (#1758, #1874 by @Plastic-time).
+- `obligations` on a Python repository is 11 to 20% faster, with the same ledger: each file is
+  parsed once and the facts, the surface and the imports read from that tree, instead of four
+  times, and the tree walks no longer allocate a list per node. django 6.1.4 and sympy 1.14.0 give
+  byte-identical `obligations --json` and `--evidence` output (#1878 by @kolinabir).
+- `analyze` no longer runs files in languages other than TypeScript through the TypeScript type
+  scanner, and on a Python project it reads each unit's exports on up to 8 threads. The output is
+  byte-identical. Median of 5 runs: on django `analyze` went from 1.27 s to 0.85 s, on sympy from
+  3.15 s to 1.60 s (#1871 by @kolinabir).
 - `analyze`, `obligations` and `bridge` are faster on large C repositories, with the same output.
   The typedefs and structs of the project were read by parsing every `.c` and `.h` file one after
   the other before the scan; they are now parsed on up to 8 threads and applied in the same order.
